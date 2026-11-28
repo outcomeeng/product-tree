@@ -22,7 +22,7 @@ git diff --unified=0 <base> -- <path>
 
 Run the second command once for the target spec and once for each subject path a finding's location lies in. The diff compares the base with the working tree, staged and unstaged changes included; a `<base>..HEAD` range is no endpoint, because it leaves those changes out.
 
-The enclosing unit is the whole assertion (its text and tag) for a line of the spec, the sentence in prose, and the declaration, rule, or section in a subject. A path absent at the base is touched in full. A diff that cannot be resolved makes the target spec and every subject touched in full, and the verdict names the failed command.
+The enclosing unit is the whole assertion (its slug and text) for a line of the spec, the sentence in prose, and the declaration, rule, or section in a subject. A path absent at the base is touched in full. A diff that cannot be resolved makes the target spec and every subject touched in full, and the verdict names the failed command.
 
 Invalidated text is:
 
@@ -42,7 +42,7 @@ Classify each finding by its `location`: a finding on touched text is recorded o
 
 <finding_key>
 
-A finding is identified by its key, `<unitId>:<rule>`, whose `unitId` is the unit key `assertion:<designator>:<path>` (the designator is the rule slug, or `ordinal-<n>` when pathless) and whose rule is the finding's rule identifier. The key names the unit and rule and never a line number, so the same finding carries the same key in every run and on every head.
+A finding is identified by its key, `<unitId>:<rule>`, whose `unitId` is the unit key `assertion:<slug>:<path>` (the slug is the assertion's leading slug) and whose rule is the finding's catalog rule identifier. The key names the unit and rule and never a line number, so the same finding carries the same key in every run and on every head.
 
 </finding_key>
 
@@ -60,6 +60,6 @@ After the projection, return each `filed` finding on its own line, or `filed: no
 filed: <finding-key> | rule: <rule> | severity: <blocking|debt> | run: <run-token> | baseRefEvidence: <base-commit>; <diff-command>... | issuesEntry: <path>#<heading>
 ```
 
-`baseRefEvidence` names the base as a full commit identity and each `git diff --unified=0 <base> -- <path>` command for the paths the finding's locations lie in, and states that the diff leaves every location untouched in the audited tree. `issuesEntry` gives the `ISSUES.md` of the nearest node that governs the audited artifact, found by the Spec Tree foundation's governing-node search for product content, or the product root's `spx/ISSUES.md` when no node governs it, and the heading of the entry that records the finding.
+`baseRefEvidence` names the base as a full commit identity and each `git diff --unified=0 <base> -- <path>` command for the paths the finding's locations lie in, and states that the diff leaves every location untouched in the audited tree. `issuesEntry` gives the `ISSUES.md` of the nearest node that governs the audited artifact, found by the Product Tree foundation's governing-node search for product content, or the product root's `spx/ISSUES.md` when no node governs it, and the heading of the entry that records the finding.
 
 </filed_line>

@@ -1,38 +1,49 @@
 # {Decision Name}
 
-{The decision, stated directly as permanent truth in 1-3 sentences — what it governs and what it decides. No "Purpose" heading, no "this decision governs" preamble.}
+DEFINES {term} AS {definition — one line for each term the decision owns; omit the line when it owns none}
 
-## Rationale
-
-{Brief — why this is right given the constraints. Name a rejected alternative only when it sharpens the decision. Omit if self-evident.}
-
-## Invariants
-
-{Omit if none. Algebraic properties that hold for all code governed by this ADR.}
+CONSTRAINS {the part of the build this decision governs}
+TO {the chosen mechanism, stated as permanent truth}
+SO THAT {the property the build gains, never an audience and never a restatement of the mechanism}
 
 ## Verification
 
-Authoring form: state new ALWAYS/NEVER rules directly here without tags or subsections until verification selection. Draft and routed rules may coexist. Judge draft clarity and falsifiability; declaration approval supplies no evidence result. The subsections below show the routed form, whose rules require their matching tags.
+### Test.Mapping: {slug}
 
-Each routed rule is an ALWAYS guarantee or a NEVER boundary, under the one subsection naming how it is verified. Include only the subsections that apply. They are ordered by decreasing enforcement strength.
+{One sentence mapping a finite set of inputs to their outputs, stating every condition the outcomes depend on.}
 
-### Testing
+| Case        | {Output column}   |
+| ----------- | ----------------- |
+| {case-slug} | {expected result} |
 
-Verified by a deterministic test. `/verify` selects test from the real subject's verdict; `/test` then selects each rule's assertion type — one of `scenario`, `mapping`, `conformance`, `property`, `compliance` — from the rule's quantifier before `/author-{language}-test` supplies language expression. The heading never determines the assertion type.
+### Test.Scenario: {subject}
 
-- ALWAYS: {rule} ([{assertion type}])
-- NEVER: {prohibition} ([{assertion type}])
+- {slug}:
+  - Given {context}
+  - When {action}
+  - Then {result}
+  - And {further result}
 
-### Eval
+### Test.Conformance: {subject}
 
-Verified by graded LLM behavior over curated cases — the subject is a skill, agent, or classifier whose output has a parseable contract.
+- {slug}: {One sentence stating that an output conforms to a standard or schema. A group of more than ten rules splits by subject; a group whose rules share no subject takes the heading `### Test.Conformance`.}
 
-- ALWAYS: {rule} ([eval])
-- NEVER: {prohibition} ([eval])
+### Test.Property: {subject}
 
-### Audit
+- {slug}: {One sentence stating an invariant that holds for all code the decision governs.}
 
-Verified by an audit skill's judgment against this decision — the subject (a Spec Tree decision, spec, skill, or agent) admits no deterministic test or graded eval. Each rule's slug is unique within this record.
+### Test.Compliance: {subject}
 
-- ALWAYS: {rule} ([audit:{rule-slug}])
-- NEVER: {prohibition} ([audit:{rule-slug}])
+- {slug}: {ALWAYS or NEVER, then one sentence stating a behavior that holds or is prohibited.}
+
+### Evaluate: {slug}
+
+{One sentence naming the producer, the context it receives, and how the eval compares an output with its expectation.}
+
+| Case        | Input                 | Expected output                  |
+| ----------- | --------------------- | -------------------------------- |
+| {case-slug} | {the input of a case} | {the verdict the producer emits} |
+
+### Audit: {subject}
+
+- {slug}: {One sentence stating a semantic constraint an audit skill judges, with no deterministic test or graded eval.}

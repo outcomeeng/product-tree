@@ -1,59 +1,28 @@
+Contents:
+
+- Failure 3: every changed file extension became a required partition
+- Failure 4: a finding was reported only in prose
+- Failure 6: scope events were persisted concurrently
+- Failure 7: an implementation code scope used semantic aliases instead of SPX fields
+- Failure 8: an unquoted idempotency key split the command
+- Failure 9: deterministic verification ran inside the audit
+- Failure 11: a truncated bulk read became missing coverage
+- Failure 12: one commit's patch stood in for the changeset
+- Failure 13: a finding was raised before its governing standards were read
+- Failure 14: the resolved path inventory was corrupted by being retyped
+- Failure 17: kinds were discovered by invoking skills that did not exist
+- Failure 18: a preloaded skill's empty argument was read as the target
+- Failure 19: a retyped payload path voided the run
+
 <objective>
-Observed implementation-audit failures and their causes and prevention.
+
+The long tail of operational failure modes of the implementation audit. A failed preparation, concern invocation, payload submission, or projection that matches one below keeps its exact diagnostic and takes no retry beyond the single rerun of a scope-add or finding-add whose diagnostic names its payload file as absent.
+
 </objective>
 
-<contents>
-- `request_preparation`
-- `concern_inventory`
-- `kind_ownership`
-- `finding_persistence`
-- `coverage_evidence`
-- `serial_persistence`
-- `payload_fields`
-- `shell_quoting`
-- `deterministic_boundary`
-- `unblocked_stop`
-- `unrecovered_truncation`
-- `single_commit_subject`
-- `finding_before_standards`
-- `transcribed_inventory`
-- `vacuous_reconciliation`
-- `coverage_stated_as_findings`
-- `kind_probe_by_invocation`
-- `empty_argument_taken_as_selector`
-- `payload_path_retyped`
+<failure_modes>
 
-</contents>
-
-<request_preparation>
-
-**The request was empty or malformed**
-
-What happened: Claude received no resolvable scope or run-driver identity.
-
-Why it failed: Starting a verification run without the required selector fields creates durable audit state that cannot be tied to the intended scope.
-
-How to avoid: Resolve the target and validate the internal identity before
-`spx verification run start`; return the exact missing input or failed command
-without a retry or substitute scope.
-
-</request_preparation>
-
-<concern_inventory>
-
-**A missing concern skill appeared after one concern already ran**
-
-What happened: Claude invoked one concern skill before validating that every concern skill the registry selected was installed.
-
-Why it failed: The coverage inventory belongs before concern dispatch, so a late missing-skill discovery can leave other concern results without a complete expected-unit classification.
-
-How to avoid: Validate and record every selected concern skill against the installed inventory before invoking any concern skill. Record an absent selected skill as `missing-skill` naming `<plugin>:<audit>`, then finish and render the rejected run.
-
-</concern_inventory>
-
-<kind_ownership>
-
-**Every changed file extension became a required partition**
+**Failure 3: Every changed file extension became a required partition**
 
 What happened: Claude treated documentation and manifest suffixes as programming languages, required concern skills that do not exist, rejected the run before dispatch, and skipped a selected concern skill.
 
@@ -61,47 +30,23 @@ Why it failed: Implementation-audit ownership comes from the registry selection 
 
 How to avoid: Read the selection from the run's sealed start input, validate each selected concern skill before dispatch, then let each concern skill claim applicable paths or return `NOT_APPLICABLE`; record every other path as an accounting unit, naming `<plugin>:<audit>` when the selection carries an artifact-type skill for it.
 
-</kind_ownership>
-
-<finding_persistence>
-
-**A finding was reported only in prose**
+**Failure 4: A finding was reported only in prose**
 
 What happened: Claude named a concern finding in text without recording it through `spx verification run finding add`.
 
 Why it failed: Prose findings are not durable evidence and cannot appear in the rendered SPX projection.
 
-How to avoid: Record every finding through `spx verification run finding add`; use the rendered projection as the inspection surface.
+How to avoid: Record every finding through `spx -C '{repository-root}' verification run finding add`; use the rendered projection as the inspection surface.
 
-</finding_persistence>
-
-<coverage_evidence>
-
-**Coverage labels replaced concern execution**
-
-What happened: Claude inspected changed files before opening the verification run, then emitted three scope rows labeled `audited` with generic partition subjects and no observable concern-skill results.
-
-Why it failed: An `audited` label asserted completion without naming the inspected paths or preserving the concern invocation that produced the judgment. The sealed projection could not distinguish a completed concern audit from orchestration self-certification.
-
-How to avoid: Start the run before project inspection and invoke each concern skill while the run is open. After a concern returns, record one accepted scope row per inspected path using the exact path in `subject` and `priorContext.changedFilePartition`, then record every finding with the accepted path-scoped `unitId`. Assign `coverageStatus: audited` only to those completed path-scoped rows; never emit custom concern-result fields.
-
-</coverage_evidence>
-
-<serial_persistence>
-
-**Scope events were persisted concurrently**
+**Failure 6: Scope events were persisted concurrently**
 
 What happened: Claude launched multiple `spx verification run scope add` commands at the same time. The sealed render carried duplicate sequence numbers and skipped the intervening sequence even though the terminal status was approved.
 
 Why it failed: Concurrent mutations raced the journal's sequence assignment, so the rendered event prefix violated the strictly increasing, contiguous sequence contract.
 
-How to avoid: Execute every state-changing `spx verification run` command serially and wait for its exit before issuing the next mutation for that run.
+How to avoid: Execute every state-changing `spx -C '{repository-root}' verification run` command serially and wait for its exit before issuing the next mutation for that run.
 
-</serial_persistence>
-
-<payload_fields>
-
-**An implementation code scope used semantic aliases instead of SPX fields**
+**Failure 7: An implementation code scope used semantic aliases instead of SPX fields**
 
 What happened: Claude submitted `id`, `subjectPaths`,
 `expectedProducerIdentity`, and `executionProducerIdentity` for a code unit.
@@ -115,15 +60,11 @@ Why it failed: The published scope contract requires `unitId`, one string
 `recordedByRunDriver`. A command-only fallback also discarded the
 evidence needed to reproduce the rejected payload boundary.
 
-How to avoid: Construct scope and finding payloads from the exact JSON contracts
-in `<verification_run_contract>` and relay the complete blocked diagnostic from
+How to avoid: Construct scope and finding payloads from the exact JSON shapes read
+before the first payload write and relay the complete blocked diagnostic from
 `<verdict_format>` without reformatting or omission.
 
-</payload_fields>
-
-<shell_quoting>
-
-**An unquoted idempotency key split the command**
+**Failure 8: An unquoted idempotency key split the command**
 
 What happened: Claude passed
 `--idempotency-key implementation:<kind>:tests:reports/audit report` without
@@ -141,13 +82,9 @@ existing non-executable file. Each symptom names a path fragment, which reads as
 a file problem rather than the quoting defect it is.
 
 How to avoid: Pass every key as one single-quoted argument,
-`--idempotency-key '<stable-scope-key>'`, per `<verification_run_contract>`.
+`--idempotency-key '<stable-scope-key>'`.
 
-</shell_quoting>
-
-<deterministic_boundary>
-
-**Deterministic verification ran inside the audit**
+**Failure 9: Deterministic verification ran inside the audit**
 
 What happened: Claude ran validation, tests, or evals during implementation-audit orchestration.
 
@@ -155,34 +92,7 @@ Why it failed: This orchestration composes agentic concern audits only; running 
 
 How to avoid: Stop and return the boundary failure with the deterministic command that was attempted.
 
-</deterministic_boundary>
-
-<unblocked_stop>
-
-**A run sealed with required coverage uncovered and no blocker**
-
-What happened: Claude ended two audit attempts over one 48-path changeset with
-the inspection unfinished. The second attempt recorded required `incomplete`
-coverage for code, tests, and architecture, sealed `rejected` with zero
-findings, and reported "No external or tool condition blocks completion" before
-finishing.
-
-Why it failed: `incomplete` was a finishable state for a required unit, so
-`finish` was reachable from Claude deciding to stop. A sealed `rejected` run
-with no findings is indistinguishable at the projection from a completed audit
-that found a coverage gap, so the gate consumed a giving-up as a verdict.
-
-How to avoid: A required unit reaches only `audited`, `not-applicable`,
-`missing-skill`, or `unsupported`. When none is reachable, return the
-`<verdict_format>` blocked diagnostic naming the concrete failed operation or
-absent prerequisite. Remaining work, elapsed time, context pressure, and
-unfinished reading are never that cause.
-
-</unblocked_stop>
-
-<unrecovered_truncation>
-
-**A truncated bulk read became missing coverage**
+**Failure 11: A truncated bulk read became missing coverage**
 
 What happened: Claude read many source files in one call, the output truncated,
 and no later read recovered the omitted content. The units covering those paths
@@ -195,11 +105,7 @@ How to avoid: Read subject bodies one at a time, and re-issue a truncated or
 partial read in bounded ranges until the body is complete. An unrecovered read
 is never coverage evidence.
 
-</unrecovered_truncation>
-
-<single_commit_subject>
-
-**One commit's patch stood in for the changeset**
+**Failure 12: One commit's patch stood in for the changeset**
 
 What happened: Claude inspected the latest commit's patch instead of the
 resolved `base..head` range, so the subject was a fraction of the changeset the
@@ -210,13 +116,9 @@ projection reported coverage over a scope Claude never read.
 
 How to avoid: Derive every subject body from the resolved `base` and `head`
 retained at stage 1 of `<execution_sequence>`. Read a committed body with
-`git show '{head}:{path}'`, never from a single commit's patch.
+`git -C '{repository-root}' show '{head}:{path}'`, never from a single commit's patch.
 
-</single_commit_subject>
-
-<finding_before_standards>
-
-**A finding was raised before its governing standards were read**
+**Failure 13: A finding was raised before its governing standards were read**
 
 What happened: Claude rejected a generated-value binding as invalid test
 evidence before reading the applicable test standards and the audited
@@ -233,11 +135,7 @@ repository's declared `spx/local/` overlays at stage 3 of
 `<execution_sequence>`, before any concern judgment. Withdraw a finding raised
 before that load rather than recording it.
 
-</finding_before_standards>
-
-<transcribed_inventory>
-
-**The resolved path inventory was corrupted by being retyped**
+**Failure 14: The resolved path inventory was corrupted by being retyped**
 
 What happened: The resolver returned 48 changed paths for the audited head.
 Claude read them out of the resolver's output and retyped them into the
@@ -253,71 +151,11 @@ Retyping such a list is a transcription task, and the contract gave the
 transcription no later referent that could contradict it.
 
 How to avoid: Have the resolver write its output to a file and pass that file by
-path to `run start --input`, with `--audit-input` carrying only the short
-invocation-supplied values, per `<verification_run_contract>`. Never read `changed_paths` out of the resolver's
+path to `run start --input`, with the `--audit-input` file carrying only the short
+invocation-supplied values, per the run-start contract. Never read `changed_paths` out of the resolver's
 output and re-emit them into a payload.
 
-</transcribed_inventory>
-
-<vacuous_reconciliation>
-
-**A narrowed plan reconciled with itself and sealed an approved run**
-
-What happened: Claude narrowed coverage to four paths of the resolved
-changeset, planned four units, recorded four units, confirmed at stage 7 that
-every planned unit carried a final status, and sealed the run `approved` with
-zero findings. Its own postmortem confirmed it had preserved no other inspected
-path. The projection reads as a complete approval of a changeset it never
-inspected.
-
-Why it failed: Reconciling recorded units against the run's own plan tests
-internal consistency, never correspondence to the changeset. A plan narrowed
-before enumeration reconciles perfectly, so the check that was meant to prevent
-a partial seal certified one instead.
-
-How to avoid: Reconcile at stage 7 with the bundled reconciler, whose referent
-is the run's own sealed start inventory rather than the plan. Its exit code is
-the verdict: exit 1 naming only unaccounted paths returns the run to
-inspection; exit 1 naming drift, an unexpected subject, or a non-final
-required unit returns the blocked diagnostic whatever else it names, because
-no inspection changes what the selector resolves to and the append-only run
-revises neither an accepted subject nor an accepted status; and only its zero
-exit reaches `finish`.
-
-</vacuous_reconciliation>
-
-<coverage_stated_as_findings>
-
-**A run recorded a unit only where it found something, then let the rejection end it**
-
-What happened: Claude started the run with the complete 48-path inventory
-from the resolver's file, loaded the concern skills the selection named, and read
-fourteen subject bodies. It then recorded two scope units — both `code`, both
-for paths carrying its one finding — added that finding, and finished
-`rejected`. Twelve inspected paths, every `tests` unit, and every
-`architecture` unit went unrecorded. The stage 7 reconciliation never ran.
-
-Why it failed: Two failures compose. Scope rows were treated as anchors a
-finding needs rather than as the evidence that an inspection happened, so a path
-inspected and found clean produced no row at all. The early `rejected` verdict
-then read as settled — the run's outcome could not change — which made the
-remaining concerns look like work with no consequence. Both are invisible in the
-sealed projection unless a reader compares its subjects against its inventory,
-and the run driver comparing against its own recollection has nothing to
-contradict it.
-
-How to avoid: Persist a concern's complete claimed-path coverage before any of
-its findings, so a row exists for every inspected path whether or not it carries
-one. Treat `rejected` as a verdict about what was inspected, never as permission
-to stop: the remaining concerns and every unclaimed resolved path are recorded
-before `finish`. Then run the stage 7 reconciler, which fails on exactly this
-shape by naming the paths the run left unaccounted.
-
-</coverage_stated_as_findings>
-
-<kind_probe_by_invocation>
-
-**Kinds were discovered by invoking skills that did not exist**
+**Failure 17: Kinds were discovered by invoking skills that did not exist**
 
 What happened: A run on a TypeScript changeset loaded the complete TypeScript concern skills, then invoked `python:audit-python-code` and `rust:audit-rust-code` "to probe whether the python and rust concern skills are loadable", received `Unknown skill` for both, and read the two errors as evidence that no other language was installed.
 
@@ -325,11 +163,7 @@ Why it failed: The run selected skills by trial invocation instead of reading th
 
 How to avoid: Select skills only from `artifact_selection` in the run's sealed start input. Read the installed skill inventory this context already carries to decide whether a selected skill runs or is recorded as `missing-skill`. Invoke a concern skill only as dispatch to a selected artifact.
 
-</kind_probe_by_invocation>
-
-<empty_argument_taken_as_selector>
-
-**A preloaded skill's empty argument was read as the target**
+**Failure 18: A preloaded skill's empty argument was read as the target**
 
 What happened: A request carried `HEAD` as its text while the harness had
 preloaded this skill with `$ARGUMENTS` substituted empty. The run bound the
@@ -347,11 +181,7 @@ How to avoid: Bind the selector from `$ARGUMENTS` when it is non-empty and
 from the request text when it is empty; an empty substitution binds nothing,
 and only a request with no selector is the missing-input case.
 
-</empty_argument_taken_as_selector>
-
-<payload_path_retyped>
-
-**A retyped payload path voided the run**
+**Failure 19: A retyped payload path voided the run**
 
 What happened: Claude wrote a scope payload with the file-write tool, then typed
 the path into `scope add --payload` from memory. The typed scratch directory
@@ -371,4 +201,4 @@ the path copied from the file-write result, when its diagnostic names the
 payload file as absent; on a second failure return the blocked diagnostic
 naming the run token.
 
-</payload_path_retyped>
+</failure_modes>

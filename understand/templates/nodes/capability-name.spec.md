@@ -11,30 +11,47 @@ CAN {what those consumers could not do without it}
 
 ## Assertions
 
-Authoring form: state new assertions directly here without tags or headings until verification selection. Draft and routed assertions may coexist. Declaration approval supplies no evidence result or Passing state. The grouped examples below show the routed form; its tag requirements follow declared malleability.
+### Test.Mapping: {slug}
 
-Only include assertion type headings that apply to this node. A spec-malleable assertion may omit its tag.
+{One sentence mapping a finite set of inputs to their outputs, stating every condition the outcomes depend on.}
 
-### Scenarios
+| Case        | {Output column}   |
+| ----------- | ----------------- |
+| {case-slug} | {expected result} |
 
-- Given {context}, when {action}, then {result} ([test](tests/{subject}.{evidence}.l1.test.{ext}))
+### Test.Scenario: {subject}
 
-### Mappings
+- {slug}:
+  - Given {context}
+  - When {action}
+  - Then {result}
+  - And {further result}
 
-- {input set} maps to {output set} ([test](tests/{subject}.{evidence}.l1.test.{ext}))
+### Test.Conformance: {subject}
 
-### Conformance
+- {slug}: {Output} conforms to {standard or schema}.
 
-- {output} conforms to {standard or schema} ([test](tests/{subject}.{evidence}.l1.test.{ext}))
+### Test.Property: {subject}
 
-### Properties
+- {slug}: {Invariant} holds for all {domain}.
 
-- {invariant} holds for all {domain} ([test](tests/{subject}.{evidence}.l1.test.{ext}))
+### Test.Compliance: {subject}
 
-### Compliance
+- {slug}: ALWAYS {observable behavior that holds} — {why}.
+- {slug}: NEVER {prohibited behavior} — {why}.
 
-- ALWAYS: {observable behavior that holds} — {why} ([test](tests/{subject}.{evidence}.l1.test.{ext}))
-- NEVER: {prohibited behavior} — {why} ([test](tests/{subject}.{evidence}.l1.test.{ext}))
-- ALWAYS: {LLM-driven behavior with a parseable verdict} ([eval](evals/{rule-slug}/eval.toml))
-- ALWAYS: {claim only observing the running node settles} ([probe](probes/{probe-slug}/probe.md))
-- ALWAYS: {semantic constraint requiring judgment} — {why} ([audit:{rule-slug}])
+### Evaluate: {slug}
+
+{One sentence naming the producer, the context it receives, and how the eval compares an output with its expectation.}
+
+| Case        | Input                 | Expected output                  |
+| ----------- | --------------------- | -------------------------------- |
+| {case-slug} | {the input of a case} | {the verdict the producer emits} |
+
+### Probe: {subject}
+
+- {slug}: {Claim only observing the running node settles.}
+
+### Audit: {subject}
+
+- {slug}: {Semantic constraint requiring judgment} — {why}.

@@ -12,25 +12,48 @@ CAN {what they can do at this boundary}
 
 ## Assertions
 
-Authoring form: state new assertions directly here without tags or headings until verification selection. Draft and routed assertions may coexist. Declaration approval supplies no evidence result or Passing state. The grouped examples below show the routed form; its tag requirements follow declared malleability.
+### Test.Mapping: {slug}
 
-Only include assertion type headings that apply to this node. A spec-malleable assertion may omit its tag. A surface owns no product-domain semantics; a family surface states the shared audience, affordance class, packaging promise, and the contract that selects among its concrete children.
+{One sentence mapping a finite set of inputs to their outputs, stating every condition the outcomes depend on.}
 
-### Scenarios
+| Case        | {Output column}   |
+| ----------- | ----------------- |
+| {case-slug} | {expected result} |
 
-- Given {context}, when {invocation}, then {rendered result} ([test](tests/{subject}.{evidence}.l1.test.{ext}))
+### Test.Scenario: {subject}
 
-### Conformance
+- {slug}:
+  - Given {context}
+  - When {action}
+  - Then {result}
+  - And {further result}
 
-- {rendered output or protocol message} conforms to {standard or schema} ([test](tests/{subject}.{evidence}.l1.test.{ext}))
+### Test.Conformance: {subject}
 
-### Mappings
+- {slug}: {Output} conforms to {standard or schema}.
 
-- {invocation form} maps to {rendering or protocol behavior} ([test](tests/{subject}.{evidence}.l1.test.{ext}))
+### Test.Property: {subject}
 
-### Compliance
+- {slug}: {Invariant} holds for all {domain}.
 
-- ALWAYS: {boundary guarantee} — {why} ([test](tests/{subject}.{evidence}.l1.test.{ext}))
-- NEVER: {product semantics owned here} — {why} ([test](tests/{subject}.{evidence}.l1.test.{ext}))
-- ALWAYS: {claim only observing the running surface settles} ([probe](probes/{probe-slug}/probe.md))
-- ALWAYS: {semantic constraint requiring judgment} — {why} ([audit:{rule-slug}])
+### Test.Compliance: {subject}
+
+- {slug}: ALWAYS {observable behavior that holds} — {why}.
+- {slug}: NEVER {prohibited behavior} — {why}.
+
+### Evaluate: {slug}
+
+{One sentence naming the producer, the context it receives, and how the eval compares an output with its expectation.}
+
+| Case        | Input                 | Expected output                  |
+| ----------- | --------------------- | -------------------------------- |
+| {case-slug} | {the input of a case} | {the verdict the producer emits} |
+
+### Probe: {subject}
+
+- {slug}: {Claim only observing the running node settles.}
+
+### Audit: {subject}
+
+- {slug}: {Semantic constraint requiring judgment} — {why}.
+- {slug}: {A constraint stating that the surface owns no product-domain semantics.}

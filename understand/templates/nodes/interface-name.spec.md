@@ -12,24 +12,48 @@ CAN {what they can do through its resources, verbs, selectors, payload shapes, l
 
 ## Assertions
 
-Authoring form: state new assertions directly here without tags or headings until verification selection. Draft and routed assertions may coexist. Declaration approval supplies no evidence result or Passing state. The grouped examples below show the routed form; its tag requirements follow declared malleability.
+### Test.Mapping: {slug}
 
-Only include assertion type headings that apply to this node. A spec-malleable assertion may omit its tag. An interface owns no rendering.
+{One sentence mapping a finite set of inputs to their outputs, stating every condition the outcomes depend on.}
 
-### Conformance
+| Case        | {Output column}   |
+| ----------- | ----------------- |
+| {case-slug} | {expected result} |
 
-- {payload, resource, or error shape} conforms to {declared contract or schema} ([test](tests/{subject}.{evidence}.l1.test.{ext}))
+### Test.Scenario: {subject}
 
-### Mappings
+- {slug}:
+  - Given {context}
+  - When {action}
+  - Then {result}
+  - And {further result}
 
-- {verb and selector} maps to {resource and result} ([test](tests/{subject}.{evidence}.l1.test.{ext}))
+### Test.Conformance: {subject}
 
-### Scenarios
+- {slug}: {Output} conforms to {standard or schema}.
 
-- Given {context}, when {lifecycle step}, then {result or error semantics} ([test](tests/{subject}.{evidence}.l1.test.{ext}))
+### Test.Property: {subject}
 
-### Compliance
+- {slug}: {Invariant} holds for all {domain}.
 
-- ALWAYS: {contract guarantee} — {why} ([test](tests/{subject}.{evidence}.l1.test.{ext}))
-- NEVER: {rendering or medium-specific behavior} — {why} ([test](tests/{subject}.{evidence}.l1.test.{ext}))
-- ALWAYS: {semantic constraint requiring judgment} — {why} ([audit:{rule-slug}])
+### Test.Compliance: {subject}
+
+- {slug}: ALWAYS {observable behavior that holds} — {why}.
+- {slug}: NEVER {prohibited behavior} — {why}.
+
+### Evaluate: {slug}
+
+{One sentence naming the producer, the context it receives, and how the eval compares an output with its expectation.}
+
+| Case        | Input                 | Expected output                  |
+| ----------- | --------------------- | -------------------------------- |
+| {case-slug} | {the input of a case} | {the verdict the producer emits} |
+
+### Probe: {subject}
+
+- {slug}: {Claim only observing the running node settles.}
+
+### Audit: {subject}
+
+- {slug}: {Semantic constraint requiring judgment} — {why}.
+- {slug}: {A constraint stating that the interface owns no rendering.}

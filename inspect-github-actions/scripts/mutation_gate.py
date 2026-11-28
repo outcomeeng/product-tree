@@ -15,7 +15,9 @@ When the command tokens match a gated pattern (e.g., `gh auth switch`,
     naming the missing flag and the gated subcommand.
   - With `--user-instructed`: exit 0, append one line to
     `${CLAUDE_PROJECT_DIR}/.spx/mutation-audit.log` recording the timestamp,
-    current gh account, gate label, and gated command.
+    current gh account, gate label, and gated command. An audit log that
+    cannot be written is exit 1 with a JSON error on stderr naming the log
+    path, so no gated command passes unrecorded.
 
 Commands that do not match any gated pattern pass through with exit 0 and
 `gated: false` in the JSON payload on stdout.
@@ -33,6 +35,9 @@ import sys
 
 SCHEMA_VERSION = 1
 SUBPROCESS_TIMEOUT_SECONDS = 30
+# The command a next action names carries this script's absolute path, so the action
+# runs as written from any working directory.
+SELF_COMMAND = f'python3 "{pathlib.Path(__file__).resolve()}"'
 
 GATED_PATTERNS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("gh", "auth", "login"), "gh auth login"),
@@ -63,7 +68,9 @@ def get_current_account() -> str:
             text=True,
             timeout=SUBPROCESS_TIMEOUT_SECONDS,
         )
-    except subprocess.TimeoutExpired:
+    except (subprocess.TimeoutExpired, OSError):
+        # A hung, absent, or non-executable `gh` leaves the account unknown; the
+        # audit line still records the gated command.
         return "unknown"
     out = proc.stdout.strip()
     return out if proc.returncode == 0 and out else "unknown"
@@ -109,7 +116,15 @@ def main(argv: list[str]) -> int:
     if not tokens:
         sys.stderr.write(
             json.dumps(
-                {"schema_version": SCHEMA_VERSION, "error": "no command provided"}
+                {
+                    "schema_version": SCHEMA_VERSION,
+                    "error": (
+                        f"no command provided after 'check'. Usage: {SELF_COMMAND} "
+                        "check [--user-instructed] <command...>. "
+                        "Next action: pass the gh or git command tokens after check, "
+                        f"for example: {SELF_COMMAND} check gh pr merge 123"
+                    ),
+                }
             )
             + "\n"
         )
@@ -169,7 +184,29 @@ def main(argv: list[str]) -> int:
         )
         return 1
 
-    audit_path = append_audit(label, command_str)
+    try:
+        audit_path = append_audit(label, command_str)
+    except OSError as exc:
+        log_path = audit_log_path()
+        sys.stderr.write(
+            json.dumps(
+                {
+                    "schema_version": SCHEMA_VERSION,
+                    "gated": True,
+                    "label": label,
+                    "command": command_str,
+                    "audit_log": str(log_path),
+                    "error": (
+                        f"could not append to the mutation audit log {log_path}: {exc}. "
+                        f"Next action: make {log_path.parent} writable, or point "
+                        "CLAUDE_PROJECT_DIR at a writable checkout, then rerun"
+                    ),
+                },
+                indent=2,
+            )
+            + "\n"
+        )
+        return 1
     sys.stdout.write(
         json.dumps(
             {

@@ -1,14 +1,14 @@
 ---
-name: spec-tree-plugin
+name: product-tree-plugin
 description: >-
-  ALWAYS invoke this skill to operate the spec-tree plugin's own lifecycle — report its version and check or reconcile its agent-delivery footprint. Invoke it when this plugin's agents are missing from a session. NEVER commit marketplace-delivered agent definitions into a checkout.
+  ALWAYS invoke this skill to operate the product-tree plugin's own lifecycle — report its version and check or reconcile its agent-delivery footprint. Invoke it when this plugin's agents are missing from a session. NEVER commit marketplace-delivered agent definitions into a checkout.
 argument-hint: "[help|version|init|upgrade|check]"
 arguments: verb
 allowed-tools: Read
 ---
 
 <objective>
-The spec-tree plugin's resolved version and agent-delivery state reported or reconciled in the scope that carries its skills.
+The product-tree plugin's resolved version and agent-delivery state reported or reconciled in the scope that carries its skills.
 </objective>
 
 <verbs>

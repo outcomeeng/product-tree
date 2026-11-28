@@ -11,24 +11,48 @@ CAN {what those consumers could not do without one owner of these semantics}
 
 ## Assertions
 
-Authoring form: state new assertions directly here without tags or headings until verification selection. Draft and routed assertions may coexist. Declaration approval supplies no evidence result or Passing state. The grouped examples below show the routed form; its tag requirements follow declared malleability.
+### Test.Mapping: {slug}
 
-Only include assertion type headings that apply to this node. A spec-malleable assertion may omit its tag. A domain states its class contract — the rule its children satisfy and how their contributions combine — and names no child.
+{One sentence mapping a finite set of inputs to their outputs, stating every condition the outcomes depend on.}
 
-### Scenarios
+| Case        | {Output column}   |
+| ----------- | ----------------- |
+| {case-slug} | {expected result} |
 
-- Given {context}, when {action}, then {result} ([test](tests/{subject}.{evidence}.l1.test.{ext}))
+### Test.Scenario: {subject}
 
-### Mappings
+- {slug}:
+  - Given {context}
+  - When {action}
+  - Then {result}
+  - And {further result}
 
-- {input set} maps to {output set} ([test](tests/{subject}.{evidence}.l1.test.{ext}))
+### Test.Conformance: {subject}
 
-### Properties
+- {slug}: {Output} conforms to {standard or schema}.
 
-- {invariant of the domain's rules} holds for all {domain} ([test](tests/{subject}.{evidence}.l1.test.{ext}))
+### Test.Property: {subject}
 
-### Compliance
+- {slug}: {Invariant} holds for all {domain}.
 
-- ALWAYS: {rule every node speaking this vocabulary obeys} — {why} ([test](tests/{subject}.{evidence}.l1.test.{ext}))
-- NEVER: {prohibited behavior} — {why} ([test](tests/{subject}.{evidence}.l1.test.{ext}))
-- ALWAYS: {semantic constraint requiring judgment} — {why} ([audit:{rule-slug}])
+### Test.Compliance: {subject}
+
+- {slug}: ALWAYS {observable behavior that holds} — {why}.
+- {slug}: NEVER {prohibited behavior} — {why}.
+
+### Evaluate: {slug}
+
+{One sentence naming the producer, the context it receives, and how the eval compares an output with its expectation.}
+
+| Case        | Input                 | Expected output                  |
+| ----------- | --------------------- | -------------------------------- |
+| {case-slug} | {the input of a case} | {the verdict the producer emits} |
+
+### Probe: {subject}
+
+- {slug}: {Claim only observing the running node settles.}
+
+### Audit: {subject}
+
+- {slug}: {Semantic constraint requiring judgment} — {why}.
+- {slug}: {The class contract: the rule this domain's children satisfy and how their contributions combine, naming no child.}

@@ -1,11 +1,13 @@
 """Command boundary for one change-record audit.
 
 The runner reads one JSON request object on stdin, performs the requested file
-or ``spx verification run`` operation from the repository root, and writes one
-JSON result object on stdout. It writes no file: the SPX run journal is the only
-state that persists between requests, and every request names the candidate
-path and run token it acts on, so audits of different candidates started from
-one worktree share nothing but the journal store SPX keys by run.
+or ``spx verification run`` operation from the Product's checkout root, and writes one
+JSON result object on stdout. It writes no file other than the Change Draft
+``retain-record`` fills at the path ``spx draft create`` names: the SPX run
+journal and that Draft are the only state that persists between requests, and
+every request names the Draft path, the Change, and the run token it acts on,
+so audits of different Changes started from one worktree share nothing but the
+stores SPX keys by run and by draft.
 
 Every invocation writes exactly one result, and every result carries
 ``operation`` and ``status``. ``operation`` is the listed operation the request
@@ -31,8 +33,8 @@ anywhere and every process it starts:
 - a candidate edited before ``start``, and after it before ``reconcile``;
 - a scope payload SPX rejects, which blocks with SPX's exit code and stderr;
 - a request that is not UTF-8 text;
-- a candidate that is absent, a directory, unreadable, linked outside the
-  repository, or Windows-1252 text;
+- a candidate that is absent, a directory, unreadable, or Windows-1252 text,
+  and a candidate outside the draft store or linked into it;
 - for each operation that takes a ``runToken``, a request naming a started
   run with fields its operation does not take, which blocks with that
   operation and run token;
@@ -43,11 +45,12 @@ anywhere and every process it starts:
   unlisted operation; a missing field or one the operation does not take; a
   ``path``, ``candidateSha256``, ``runToken``, or ``terminalStatus`` that is
   not a non-empty string; a path, ``runToken``, or payload ``unitId`` carrying
-  a NUL character or text with no UTF-8 encoding; an absolute,
-  parent-traversing, or unnormalized candidate path; a payload that is not an
+  a NUL character or text with no UTF-8 encoding; a relative,
+  parent-traversing, or unnormalized candidate path; an absolute,
+  parent-traversing, or unnormalized record path; an ``issue`` that is not a
+  canonical issue reference; a payload that is not an
   object with a non-empty ``unitId``; a finding rule that is not a lowercase
-  hyphenated ID; an ordinal that is not an integer from the minimum to the
-  maximum; and an unlisted terminal status. Each blocks on stdout.
+  hyphenated ID; and an unlisted terminal status. Each blocks on stdout.
 
 None of these writes a file outside the SPX store, and none starts a process
 other than ``git`` and ``spx``; the generated requests start none.
@@ -57,18 +60,42 @@ process over replayed store pages: it reads the issue's field-change events and
 no comment, a read that ends before the bound returns every event, and a connection that keeps reporting a further page blocks after
 the bound with ``page-bound-reached`` naming it.
 
+Every operation that names a candidate or a record path takes the Product's
+checkout root as ``root``, an absolute path, and runs its ``git`` and ``spx``
+commands with that root as the working directory. ``read-candidate``,
+``start``, ``add-scope``, ``add-finding``, ``reconcile``, and ``finish`` read
+the candidate at the absolute Draft path the request names, which ``read-candidate``,
+``start``, and ``reconcile`` accept only when ``spx draft list --kind change
+--all`` run from ``root`` lists it and it is no link, and key the run by
+the scope type ``file`` and the scope the request's ``issue`` names, the
+canonical ``owner/repo#N`` reference of the audited Change. ``read-at``,
+``governing-decisions``, and ``resolve-reference`` resolve the path a record
+names under ``root``, whatever checkout runs the audit. A request without
+``root``, or one whose ``root`` is no repository checkout root, blocks naming
+it, and the containment check of each record path stays against that root.
+
+``retain-record`` starts ``gh`` twice, for the record and for its blockers,
+composes the Change Draft from each part's home in the store, creates the
+Draft's one file through one ``spx draft create --kind change`` command run
+from ``root``, and writes the composed Draft to the absolute path that command
+returns, passing no Draft text on standard input. It returns the Draft's
+identifier, its absolute path, and its digest, so no session copies the
+record. A retained Draft that differs from the composed one blocks with
+``retained-input-mismatch``. It is tested in this process over replayed store
+answers and a draft store in a temporary directory: the Draft written carries
+the stored title, body, and field values, a store that holds other content
+blocks, and a failed or unrunnable ``gh`` or ``spx`` command blocks with
+``command-failed``.
+
 ``read-published`` starts ``gh`` once and returns the issue's published body,
 the empty string when the store holds none.
 
-``read-relations`` starts ``gh`` once per page of the store's issues and returns
-the named issue's Product and Parent, its Parent's Product, and the issues whose
-Parent is the named issue, and the issues whose Predecessors value names it,
-within the same page bound as ``read-authority``.
-
-``count-limits`` reads the candidate and starts no process beyond the
-repository-root lookup; it returns the title's word count and the Intent
-section's word count, labels included, with the limit of each, and lists those
-over their limit.
+``read-relations`` starts ``gh`` once per page of the named issue's Children and
+returns the named issue's Product and Parent, the issue its duplicate link names
+as its absorber, and its Children, which it reads through the store's filter on
+the ``Parent`` field in pages of 100 Children, at most 10 pages. A duplicate
+link that names an issue of another repository blocks as ``unreadable-output``
+naming both stores.
 """
 
 from __future__ import annotations
@@ -101,7 +128,9 @@ class Operation(StrEnum):
     READ_AUTHORITY = "read-authority"
     READ_PUBLISHED = "read-published"
     READ_RELATIONS = "read-relations"
-    COUNT_LIMITS = "count-limits"
+    RETAIN_RECORD = "retain-record"
+    READ_AT = "read-at"
+    GOVERNING_DECISIONS = "governing-decisions"
 
 
 class RequestField(StrEnum):
@@ -112,9 +141,10 @@ class RequestField(StrEnum):
     CANDIDATE_SHA256 = "candidateSha256"
     RUN_TOKEN = "runToken"
     PAYLOAD = "payload"
-    ORDINAL = "ordinal"
     TERMINAL_STATUS = "terminalStatus"
     ISSUE = "issue"
+    ROOT = "root"
+    REF = "ref"
 
 
 class ResultField(StrEnum):
@@ -144,6 +174,7 @@ class ResultField(StrEnum):
     EXIT_CODE = "exitCode"
     STDERR = "stderr"
     RETAINED_SHA256 = "retainedSha256"
+    DRAFT_ID = "draftId"
     LIVE_SHA256 = "liveSha256"
     ISSUE = "issue"
     EVENTS = "events"
@@ -156,15 +187,16 @@ class ResultField(StrEnum):
     BODY = "body"
     PRODUCT = "product"
     PARENT = "parent"
-    PARENT_PRODUCT = "parentProduct"
     CHILDREN = "children"
     ABSORBERS = "absorbers"
     NUMBER = "number"
-    LIMITS = "limits"
-    VIOLATIONS = "violations"
-    SECTION = "section"
-    LIMIT = "limit"
-    COUNT = "count"
+    MATURITY = "maturity"
+    LIFECYCLE = "lifecycle"
+    BASE = "base"
+    EDITED_AT = "editedAt"
+    REF = "ref"
+    PRESENT = "present"
+    DECISIONS = "decisions"
 
 
 class ResultStatus(StrEnum):
@@ -237,6 +269,8 @@ class SpxField(StrEnum):
     COVERAGE_STATUS = "coverageStatus"
     RULE = "rule"
     SEVERITY = "severity"
+    DRAFT_ID = "draftId"
+    PATH = "path"
 
 
 class StoreField(StrEnum):
@@ -256,9 +290,13 @@ class StoreField(StrEnum):
     PREVIOUS_VALUE = "previousValue"
     NEW_VALUE = "newValue"
     ISSUE_FIELD = "issueField"
+    FIELD = "field"
     NAME = "name"
+    TITLE = "title"
     BODY = "body"
     ISSUES = "issues"
+    DUPLICATE_OF = "duplicateOf"
+    NAME_WITH_OWNER = "nameWithOwner"
     NUMBER = "number"
     VALUE = "value"
     ISSUE_FIELD_VALUES = "issueFieldValues"
@@ -276,8 +314,6 @@ _RULE_ID_RUN: Final = f"[{re.escape(RULE_ID_ALPHABET)}]+"
 RULE_ID_PATTERN: Final = re.compile(
     f"{_RULE_ID_RUN}(?:{re.escape(RULE_ID_SEPARATOR)}{_RULE_ID_RUN})*"
 )
-MIN_FINDING_ORDINAL: Final = 1
-MAX_FINDING_ORDINAL: Final = 999
 VERIFICATION_TYPE: Final = "audit"
 SCOPE_TYPE: Final = "file"
 
@@ -291,6 +327,26 @@ GIT_EXECUTABLE: Final = "git"
 _GIT_TOPLEVEL: Final = (GIT_EXECUTABLE, "rev-parse", "--show-toplevel")
 _SPX_VERSION: Final = (SPX_EXECUTABLE, "--version")
 _RUN_COMMAND: Final = (SPX_EXECUTABLE, "verification", "run")
+#: The Draft kind of a Change Draft in the SPX draft store.
+CHANGE_DRAFT_KIND: Final = "change"
+#: The command that creates one empty Change Draft file in the SPX draft store
+#: every worktree shares and reports its identifier and absolute path.
+DRAFT_CREATE_COMMAND: Final = (
+    SPX_EXECUTABLE,
+    "draft",
+    "create",
+    "--kind",
+    CHANGE_DRAFT_KIND,
+)
+#: The command that lists every Change Draft the SPX draft store retains.
+DRAFT_LIST_COMMAND: Final = (
+    SPX_EXECUTABLE,
+    "draft",
+    "list",
+    "--kind",
+    CHANGE_DRAFT_KIND,
+    "--all",
+)
 GH_EXECUTABLE: Final = "gh"
 _GRAPHQL: Final = (GH_EXECUTABLE, "api", "graphql")
 
@@ -320,16 +376,24 @@ _PUBLISHED_QUERY: Final = (
     f"{{repository(owner:$o,name:$r){{issue(number:$n){{{StoreField.BODY}}}}}}}"
 )
 ISSUE_FIELD_VALUES_PAGE_SIZE: Final = 50
-_RELATIONS_QUERY: Final = (
-    "query($o:String!,$r:String!,$after:String)"
-    f"{{repository(owner:$o,name:$r){{{StoreField.ISSUES}"
-    f"(first:{AUTHORITY_PAGE_SIZE},after:$after)"
-    "{pageInfo{hasNextPage endCursor} nodes{number "
+_ISSUE_FIELD_VALUES_SELECTION: Final = (
     f"issueFieldValues(first:{ISSUE_FIELD_VALUES_PAGE_SIZE})"
     "{pageInfo{hasNextPage} nodes{... on IssueFieldNumberValue{value field{... on IssueFieldNumber{name}}}"
     " ... on IssueFieldTextValue{value field{... on IssueFieldText{name}}}"
     " ... on IssueFieldSingleSelectValue{name field{... on IssueFieldSingleSelect"
-    "{name}}}}}}}}}"
+    "{name}}}}}"
+)
+#: The named issue with its duplicate link, and one page of the issues whose
+#: ``Parent`` number field equals the named issue's number.
+_RELATIONS_QUERY: Final = (
+    "query($o:String!,$r:String!,$n:Int!,$p:Float!,$after:String)"
+    f"{{repository(owner:$o,name:$r){{issue(number:$n){{number "
+    f"{StoreField.DUPLICATE_OF}{{number {StoreField.REPOSITORY}"
+    f"{{{StoreField.NAME_WITH_OWNER}}}}} {_ISSUE_FIELD_VALUES_SELECTION}}} "
+    f"{StoreField.ISSUES}(first:{AUTHORITY_PAGE_SIZE},after:$after,"
+    'filterBy:{issueFieldValues:[{fieldName:"Parent",numberValue:$p}]})'
+    "{pageInfo{hasNextPage endCursor} nodes{number "
+    f"{_ISSUE_FIELD_VALUES_SELECTION}}}}}}}}}"
 )
 PRODUCT_FIELD: Final = "Product"
 PARENT_FIELD: Final = "Parent"
@@ -340,30 +404,34 @@ ISSUE_IDENTITY_PATTERN: Final = re.compile(
 )
 
 #: The fields each operation's request carries besides ``operation``.
+#: The fields every request over a candidate Draft carries: the Draft's
+#: absolute path, the audited Change, and the Product's checkout root.
+_CANDIDATE_FIELDS: Final = frozenset(
+    {RequestField.PATH, RequestField.ISSUE, RequestField.ROOT}
+)
+
 REQUIRED_FIELDS: Final[Mapping[Operation, frozenset[RequestField]]] = {
-    Operation.READ_CANDIDATE: frozenset({RequestField.PATH}),
-    Operation.RESOLVE_REFERENCE: frozenset({RequestField.PATH}),
+    Operation.READ_CANDIDATE: _CANDIDATE_FIELDS,
+    Operation.RESOLVE_REFERENCE: frozenset({RequestField.PATH, RequestField.ROOT}),
     Operation.TOOL_VERSION: frozenset(),
-    Operation.START: frozenset({RequestField.PATH, RequestField.CANDIDATE_SHA256}),
-    Operation.ADD_SCOPE: frozenset(
-        {RequestField.PATH, RequestField.RUN_TOKEN, RequestField.PAYLOAD}
-    ),
-    Operation.ADD_FINDING: frozenset(
-        {
-            RequestField.PATH,
-            RequestField.RUN_TOKEN,
-            RequestField.ORDINAL,
-            RequestField.PAYLOAD,
-        }
-    ),
-    Operation.RECONCILE: frozenset({RequestField.PATH, RequestField.RUN_TOKEN}),
-    Operation.FINISH: frozenset(
-        {RequestField.PATH, RequestField.RUN_TOKEN, RequestField.TERMINAL_STATUS}
-    ),
+    Operation.START: _CANDIDATE_FIELDS | {RequestField.CANDIDATE_SHA256},
+    Operation.ADD_SCOPE: _CANDIDATE_FIELDS
+    | {RequestField.RUN_TOKEN, RequestField.PAYLOAD},
+    Operation.ADD_FINDING: _CANDIDATE_FIELDS
+    | {RequestField.RUN_TOKEN, RequestField.PAYLOAD},
+    Operation.RECONCILE: _CANDIDATE_FIELDS | {RequestField.RUN_TOKEN},
+    Operation.FINISH: _CANDIDATE_FIELDS
+    | {RequestField.RUN_TOKEN, RequestField.TERMINAL_STATUS},
     Operation.READ_AUTHORITY: frozenset({RequestField.ISSUE}),
     Operation.READ_PUBLISHED: frozenset({RequestField.ISSUE}),
     Operation.READ_RELATIONS: frozenset({RequestField.ISSUE}),
-    Operation.COUNT_LIMITS: frozenset({RequestField.PATH}),
+    Operation.RETAIN_RECORD: frozenset({RequestField.ISSUE, RequestField.ROOT}),
+    Operation.READ_AT: frozenset(
+        {RequestField.PATH, RequestField.ROOT, RequestField.REF}
+    ),
+    Operation.GOVERNING_DECISIONS: frozenset(
+        {RequestField.PATH, RequestField.ROOT, RequestField.REF}
+    ),
 }
 
 
@@ -382,6 +450,17 @@ class CommandRunner(Protocol):
     def __call__(
         self, argv: Sequence[str], /, *, cwd: pathlib.Path, stdin: str | None
     ) -> CommandResult: ...
+
+
+class DraftWriter(Protocol):
+    """Write the composed Draft's bytes to the file SPX created for it."""
+
+    def __call__(self, path: pathlib.Path, data: bytes, /) -> None: ...
+
+
+def write_draft(path: pathlib.Path, data: bytes, /) -> None:
+    """Replace the content of the Draft file at ``path`` with ``data``."""
+    path.write_bytes(data)
 
 
 def run_subprocess(
@@ -407,6 +486,20 @@ def run_subprocess(
         completed.stdout.decode(TEXT_ENCODING, stdout_errors),
         completed.stderr.decode(TEXT_ENCODING, "backslashreplace"),
     )
+
+
+_RENDER_HINT: Final = (
+    "; rerun the run's render command by hand and confirm the installed spx "
+    "version prints the rendered projection"
+)
+_STORE_HINT: Final = (
+    "; rerun the store query by hand and confirm gh is authenticated for the "
+    "store's repository"
+)
+_BOUND_HINT: Final = (
+    "; the runner reads no further, so report this block rather than judge the "
+    "unread part"
+)
 
 
 class Blocked(Exception):
@@ -436,6 +529,7 @@ class Blocked(Exception):
 class _Context:
     runner: CommandRunner
     cwd: pathlib.Path
+    writer: DraftWriter = write_draft
 
 
 def _sha256(text: str) -> str:
@@ -477,7 +571,7 @@ def _command(
         evidence[ResultField.STDERR] = str(exc)
         raise Blocked(
             BlockReason.UNREADABLE_OUTPUT,
-            f"{argv[0]} printed output that is not UTF-8",
+            f"{argv[0]} printed output that is not UTF-8; rerun the command in this result's command field by hand and confirm the installed tool prints UTF-8 text",
             run_token=run_token,
             evidence=evidence,
         ) from exc
@@ -486,7 +580,7 @@ def _command(
         evidence[ResultField.STDERR] = str(exc)
         raise Blocked(
             BlockReason.COMMAND_FAILED,
-            f"{argv[0]} could not be executed",
+            f"{argv[0]} could not be executed; confirm {argv[0]} is installed and on PATH, then repeat the request",
             run_token=run_token,
             evidence=evidence,
         ) from exc
@@ -495,7 +589,7 @@ def _command(
         evidence[ResultField.STDERR] = result.stderr
         raise Blocked(
             BlockReason.COMMAND_FAILED,
-            f"{argv[0]} exited {result.exit_code}",
+            f"{argv[0]} exited {result.exit_code}; the stderr and command fields of this result show the failure, so rerun that command by hand to reproduce it before repeating the request",
             run_token=run_token,
             evidence=evidence,
         )
@@ -503,9 +597,14 @@ def _command(
 
 
 def _json_lines(
-    stdout: str, *, run_token: str | None = None
+    stdout: str, *, argv: Sequence[str], run_token: str | None = None
 ) -> list[dict[str, object]]:
-    """Parse every non-empty stdout line as one JSON object."""
+    """Parse every non-empty stdout line as one JSON object.
+
+    ``argv`` names the command that printed ``stdout`` so a block can say which
+    command to rerun by hand.
+    """
+    command = " ".join(argv)
     objects: list[dict[str, object]] = []
     for line in stdout.splitlines():
         if not line.strip():
@@ -515,32 +614,39 @@ def _json_lines(
         except json.JSONDecodeError as exc:
             raise Blocked(
                 BlockReason.UNREADABLE_OUTPUT,
-                f"command output is not JSON: {exc.msg}",
+                f"`{command}` printed a line that is not JSON ({exc.msg}); "
+                "run it by hand and confirm the installed tool prints one JSON "
+                "object per line",
                 run_token=run_token,
             ) from exc
         except ValueError as exc:
             raise Blocked(
                 BlockReason.UNREADABLE_OUTPUT,
-                f"command output cannot be parsed: {exc}",
+                f"`{command}` printed output that cannot be parsed ({exc}); "
+                "run it by hand and confirm it prints one JSON object per line",
                 run_token=run_token,
             ) from exc
         except RecursionError as exc:
             raise Blocked(
                 BlockReason.UNREADABLE_OUTPUT,
-                "command output nests too deeply to parse",
+                f"`{command}` printed JSON nested too deeply to parse; "
+                "run it by hand and confirm the installed tool version",
                 run_token=run_token,
             ) from exc
         if not isinstance(value, dict):
             raise Blocked(
                 BlockReason.UNREADABLE_OUTPUT,
-                "command output line is not a JSON object",
+                f"`{command}` printed a JSON {type(value).__name__} line "
+                "where an object is required; run it by hand and confirm "
+                "the installed tool version",
                 run_token=run_token,
             )
         objects.append(value)
     if not objects:
         raise Blocked(
             BlockReason.UNREADABLE_OUTPUT,
-            "command printed no JSON",
+            f"`{command}` printed no JSON; run it by hand and confirm it "
+            "exits with output on stdout",
             run_token=run_token,
         )
     return objects
@@ -549,15 +655,28 @@ def _json_lines(
 def _repository_root(context: _Context) -> pathlib.Path:
     stdout = _command(context, _GIT_TOPLEVEL, cwd=context.cwd).strip()
     if not stdout:
-        raise Blocked(BlockReason.UNREADABLE_OUTPUT, "git printed no repository root")
+        raise Blocked(
+            BlockReason.UNREADABLE_OUTPUT,
+            f"`{' '.join(_GIT_TOPLEVEL)}` printed no repository root in "
+            f"{context.cwd}; run the request from inside a git worktree",
+        )
     return pathlib.Path(stdout)
+
+
+def _received(request: Mapping[str, object], field: RequestField) -> str:
+    """Describe the value a request carries for ``field``."""
+    if field not in request:
+        return "no value"
+    return f"a {type(request[field]).__name__}"
 
 
 def _string(request: Mapping[str, object], field: RequestField) -> str:
     value = request.get(field)
     if not isinstance(value, str) or not value:
         raise Blocked(
-            BlockReason.INVALID_REQUEST, f"{field} must be a non-empty string"
+            BlockReason.INVALID_REQUEST,
+            f"request field {field.value} must be a non-empty JSON string, "
+            f"received {_received(request, field)}; set it to a non-empty string",
         )
     return value
 
@@ -566,27 +685,91 @@ def _normalized_path(value: str) -> str:
     """Accept only a normalized repository-relative POSIX path."""
     defect = _system_text_defect(value)
     if defect is not None:
-        raise Blocked(BlockReason.PATH_REJECTED, f"path {defect}: {value!r}")
+        raise Blocked(
+            BlockReason.PATH_REJECTED,
+            f"path {defect}: {value!r}; pass a repository-relative path of printable UTF-8 text",
+        )
     pure = pathlib.PurePosixPath(value)
     if pure.is_absolute():
-        raise Blocked(BlockReason.PATH_REJECTED, f"path is absolute: {value}")
+        raise Blocked(
+            BlockReason.PATH_REJECTED,
+            f"path is absolute: {value}; pass the repository-relative form, "
+            f"such as {value.lstrip('/')!r}",
+        )
     if ".." in pure.parts:
-        raise Blocked(BlockReason.PATH_REJECTED, f"path traverses a parent: {value}")
+        raise Blocked(
+            BlockReason.PATH_REJECTED,
+            f"path traverses a parent: {value}; pass a path that stays "
+            "inside the repository, with no `..` segment",
+        )
     if str(pure) != value or pure.parts in ((), (".",)):
-        raise Blocked(BlockReason.PATH_REJECTED, f"path is not normalized: {value}")
+        raise Blocked(
+            BlockReason.PATH_REJECTED,
+            f"path is not normalized: {value}; pass the normalized form "
+            f"{str(pure)!r}, with no empty, `.`, or repeated-slash segment",
+        )
     return value
 
 
-def _candidate_path(request: Mapping[str, object]) -> str:
+def _record_path(request: Mapping[str, object]) -> str:
     return _normalized_path(_string(request, RequestField.PATH))
+
+
+def _draft_path(request: Mapping[str, object]) -> pathlib.Path:
+    """Return the absolute, normalized Draft path a request names, or block."""
+    value = _string(request, RequestField.PATH)
+    defect = _system_text_defect(value)
+    if defect is not None:
+        raise Blocked(
+            BlockReason.PATH_REJECTED,
+            f"path {defect}: {value!r}; pass the absolute Draft path of printable UTF-8 text that retain-record returned",
+        )
+    pure = pathlib.PurePosixPath(value)
+    if not pure.is_absolute():
+        raise Blocked(
+            BlockReason.PATH_REJECTED,
+            f"path is not absolute: {value}; pass the absolute Draft path that retain-record returned",
+        )
+    if ".." in pure.parts or str(pure) != value:
+        raise Blocked(
+            BlockReason.PATH_REJECTED,
+            f"path is not normalized: {value}; pass the absolute Draft path exactly as retain-record returned it",
+        )
+    return pathlib.Path(value)
+
+
+def _scope(request: Mapping[str, object]) -> str:
+    """Return the canonical issue reference that scopes a run."""
+    return "{}/{}#{}".format(*_issue_identity(request))
 
 
 def _reference_path(request: Mapping[str, object]) -> str:
     named = _string(request, RequestField.PATH)
     defect = _system_text_defect(named)
     if defect is not None:
-        raise Blocked(BlockReason.PATH_REJECTED, f"path {defect}: {named!r}")
+        raise Blocked(
+            BlockReason.PATH_REJECTED,
+            f"path {defect}: {named!r}; pass a path of printable UTF-8 text",
+        )
     return named
+
+
+def _checkout_root(request: Mapping[str, object]) -> pathlib.Path:
+    """Return the Product's checkout root a request names, an absolute path."""
+    named = _string(request, RequestField.ROOT)
+    defect = _system_text_defect(named)
+    if defect is not None:
+        raise Blocked(
+            BlockReason.PATH_REJECTED,
+            f"root {defect}: {named!r}; pass the absolute path of the Product's checkout root",
+        )
+    root = pathlib.PurePosixPath(named)
+    if not root.is_absolute():
+        raise Blocked(
+            BlockReason.INVALID_REQUEST,
+            f"request field {RequestField.ROOT.value} must be an absolute path, received {named!r}; pass the absolute path of the Product's checkout root",
+        )
+    return pathlib.Path(named)
 
 
 def _candidate_sha256(request: Mapping[str, object]) -> str:
@@ -597,7 +780,10 @@ def _run_token(request: Mapping[str, object]) -> str:
     token = _string(request, RequestField.RUN_TOKEN)
     defect = _system_text_defect(token)
     if defect is not None:
-        raise Blocked(BlockReason.INVALID_REQUEST, f"{RequestField.RUN_TOKEN} {defect}")
+        raise Blocked(
+            BlockReason.INVALID_REQUEST,
+            f"{RequestField.RUN_TOKEN} {defect}; pass the runToken string that start returned",
+        )
     return token
 
 
@@ -607,12 +793,13 @@ def _unit_id(request: Mapping[str, object]) -> str:
     if not isinstance(unit_id, str) or not unit_id:
         raise Blocked(
             BlockReason.INVALID_REQUEST,
-            f"payload must be an object with a non-empty {SpxField.UNIT_ID}",
+            f"payload must be an object with a non-empty {SpxField.UNIT_ID}; set payload.{SpxField.UNIT_ID} to the scope unit's id string",
         )
     defect = _system_text_defect(unit_id)
     if defect is not None:
         raise Blocked(
-            BlockReason.INVALID_REQUEST, f"payload {SpxField.UNIT_ID} {defect}"
+            BlockReason.INVALID_REQUEST,
+            f"payload {SpxField.UNIT_ID} {defect}; pass the unit id as printable UTF-8 text",
         )
     return unit_id
 
@@ -623,24 +810,9 @@ def _finding_rule(request: Mapping[str, object]) -> str:
     if not isinstance(rule, str) or not RULE_ID_PATTERN.fullmatch(rule):
         raise Blocked(
             BlockReason.INVALID_REQUEST,
-            f"payload {SpxField.RULE} must match {RULE_ID_PATTERN.pattern}",
+            f"payload {SpxField.RULE} must match {RULE_ID_PATTERN.pattern}, received {rule!r}; pass the finding's catalog rule identifier",
         )
     return rule
-
-
-def _ordinal(request: Mapping[str, object]) -> int:
-    ordinal = request.get(RequestField.ORDINAL)
-    if (
-        not isinstance(ordinal, int)
-        or isinstance(ordinal, bool)
-        or not MIN_FINDING_ORDINAL <= ordinal <= MAX_FINDING_ORDINAL
-    ):
-        raise Blocked(
-            BlockReason.INVALID_REQUEST,
-            f"{RequestField.ORDINAL} must be an integer from "
-            f"{MIN_FINDING_ORDINAL} to {MAX_FINDING_ORDINAL}",
-        )
-    return ordinal
 
 
 def _payload_text(request: Mapping[str, object]) -> str:
@@ -648,7 +820,8 @@ def _payload_text(request: Mapping[str, object]) -> str:
         return json.dumps(request.get(RequestField.PAYLOAD), separators=(",", ":"))
     except RecursionError as exc:
         raise Blocked(
-            BlockReason.INVALID_REQUEST, "payload nests too deeply to serialize"
+            BlockReason.INVALID_REQUEST,
+            "payload nests too deeply to serialize; flatten it to the fields its record declares",
         ) from exc
 
 
@@ -657,7 +830,7 @@ def _terminal_status(request: Mapping[str, object]) -> TerminalStatus:
     if terminal not in {status.value for status in TerminalStatus}:
         raise Blocked(
             BlockReason.INVALID_REQUEST,
-            f"terminal status must be one of {', '.join(TerminalStatus)}: {terminal}",
+            f"{RequestField.TERMINAL_STATUS} must be one of {', '.join(TerminalStatus)}, received {terminal!r}; pass one of those values",
         )
     return TerminalStatus(terminal)
 
@@ -669,7 +842,7 @@ def _issue_identity(request: Mapping[str, object]) -> tuple[str, str, str]:
     if found is None:
         raise Blocked(
             BlockReason.INVALID_REQUEST,
-            f"{RequestField.ISSUE} must match {ISSUE_IDENTITY_PATTERN.pattern}",
+            f"{RequestField.ISSUE} must match {ISSUE_IDENTITY_PATTERN.pattern}, received {named!r}; write the issue as owner/repository#number, such as acme/changes#12",
         )
     owner, repository, number = found.groups()
     return owner, repository, number
@@ -679,25 +852,50 @@ def _issue_identity(request: Mapping[str, object]) -> tuple[str, str, str]:
 _REQUEST_CHECKS: Final[
     Mapping[Operation, tuple[Callable[[Mapping[str, object]], object], ...]]
 ] = {
-    Operation.READ_CANDIDATE: (_candidate_path,),
-    Operation.RESOLVE_REFERENCE: (_reference_path,),
+    Operation.READ_CANDIDATE: (_draft_path, _issue_identity, _checkout_root),
+    Operation.RESOLVE_REFERENCE: (_reference_path, _checkout_root),
     Operation.TOOL_VERSION: (),
-    Operation.START: (_candidate_path, _candidate_sha256),
-    Operation.ADD_SCOPE: (_candidate_path, _run_token, _unit_id, _payload_text),
+    Operation.START: (
+        _draft_path,
+        _issue_identity,
+        _checkout_root,
+        _candidate_sha256,
+    ),
+    Operation.ADD_SCOPE: (
+        _draft_path,
+        _issue_identity,
+        _checkout_root,
+        _run_token,
+        _unit_id,
+        _payload_text,
+    ),
     Operation.ADD_FINDING: (
-        _candidate_path,
+        _draft_path,
+        _issue_identity,
+        _checkout_root,
         _run_token,
         _unit_id,
         _finding_rule,
-        _ordinal,
         _payload_text,
     ),
-    Operation.RECONCILE: (_candidate_path, _run_token),
-    Operation.FINISH: (_candidate_path, _run_token, _terminal_status),
+    Operation.RECONCILE: (_draft_path, _issue_identity, _checkout_root, _run_token),
+    Operation.FINISH: (
+        _draft_path,
+        _issue_identity,
+        _checkout_root,
+        _run_token,
+        _terminal_status,
+    ),
     Operation.READ_AUTHORITY: (_issue_identity,),
     Operation.READ_PUBLISHED: (_issue_identity,),
     Operation.READ_RELATIONS: (_issue_identity,),
-    Operation.COUNT_LIMITS: (_candidate_path,),
+    Operation.RETAIN_RECORD: (_issue_identity, _checkout_root),
+    Operation.READ_AT: (_record_path, _checkout_root, lambda request: _ref(request)),
+    Operation.GOVERNING_DECISIONS: (
+        _record_path,
+        _checkout_root,
+        lambda request: _ref(request),
+    ),
 }
 
 
@@ -721,7 +919,7 @@ def validate_request(request: Mapping[str, object]) -> Operation:
     if operation is None:
         raise Blocked(
             BlockReason.INVALID_REQUEST,
-            f"{RequestField.OPERATION} must be one of {', '.join(Operation)}",
+            f"{RequestField.OPERATION} must be one of {', '.join(Operation)}, received {request.get(RequestField.OPERATION)!r}; name one of those operations",
         )
     allowed = REQUIRED_FIELDS[operation] | {RequestField.OPERATION}
     missing = sorted(field.value for field in allowed if field not in request)
@@ -729,7 +927,7 @@ def validate_request(request: Mapping[str, object]) -> Operation:
     if missing or unexpected:
         raise Blocked(
             BlockReason.INVALID_REQUEST,
-            f"{operation} request fields: missing {missing}, unexpected {unexpected}",
+            f"{operation} request fields: missing {missing}, unexpected {unexpected}; send exactly {sorted(str(field) for field in allowed)}",
         )
     for check in _REQUEST_CHECKS[operation]:
         check(request)
@@ -742,45 +940,89 @@ def _within(root: pathlib.Path, path: pathlib.Path, named: str) -> bool:
         return path.resolve().is_relative_to(root.resolve())
     except (OSError, ValueError) as exc:
         raise Blocked(
-            BlockReason.PATH_REJECTED, f"path cannot be resolved: {named!r}: {exc}"
+            BlockReason.PATH_REJECTED,
+            f"path cannot be resolved: {named!r}: {exc}; pass a path whose parent directories exist and are readable",
         ) from exc
 
 
-def _live_content(root: pathlib.Path, relative: str) -> str:
-    """Read the candidate exactly as stored, refusing a path that escapes the root."""
-    candidate = root / relative
-    if not _within(root, candidate, relative):
-        raise Blocked(
-            BlockReason.PATH_REJECTED,
-            f"path resolves outside the repository: {relative}",
+def _listed_draft(
+    context: _Context, root: pathlib.Path, draft: pathlib.Path
+) -> pathlib.Path:
+    """Return ``draft`` when the draft store lists it and it is no link, or block.
+
+    The candidate is a Change Draft at the absolute path ``spx draft create``
+    returned, so a path the store run from ``root`` does not list, or a link
+    in its place, never reaches a read.
+    """
+    stdout = _command(context, DRAFT_LIST_COMMAND, cwd=root)
+    listed: set[str] = set()
+    for line in stdout.splitlines():
+        if not line.strip():
+            continue
+        try:
+            entries = json.loads(line)
+        except (ValueError, RecursionError) as exc:
+            raise Blocked(
+                BlockReason.UNREADABLE_OUTPUT,
+                f"`{' '.join(DRAFT_LIST_COMMAND)}` printed output that is not a JSON array; run it by hand and confirm the installed spx version lists drafts as JSON",
+            ) from exc
+        if not isinstance(entries, list):
+            raise Blocked(
+                BlockReason.UNREADABLE_OUTPUT,
+                f"`{' '.join(DRAFT_LIST_COMMAND)}` printed no JSON array of drafts; run it by hand and confirm the installed spx version lists drafts as JSON",
+            )
+        listed.update(
+            entry[SpxField.PATH]
+            for entry in entries
+            if isinstance(entry, dict) and isinstance(entry.get(SpxField.PATH), str)
         )
-    if not candidate.exists():
-        raise Blocked(BlockReason.CANDIDATE_MISSING, f"candidate is absent: {relative}")
-    if not candidate.is_file():
+    if str(draft) not in listed:
         raise Blocked(
             BlockReason.PATH_REJECTED,
-            f"candidate is not a regular file: {relative}",
+            f"candidate is no Change Draft the draft store lists: {draft}; pass the absolute Draft path that retain-record returned",
+        )
+    if draft.is_symlink():
+        raise Blocked(
+            BlockReason.PATH_REJECTED,
+            f"candidate is a link, not the Draft file the draft store holds: {draft}; pass the absolute Draft path that retain-record returned",
+        )
+    return draft
+
+
+def _draft_content(draft: pathlib.Path) -> str:
+    """Read the candidate Draft exactly as stored at its absolute path."""
+    if not draft.exists():
+        raise Blocked(
+            BlockReason.CANDIDATE_MISSING,
+            f"candidate is absent: {draft}; pass the absolute Draft path that retain-record returned",
+        )
+    if not draft.is_file():
+        raise Blocked(
+            BlockReason.PATH_REJECTED,
+            f"candidate is not a regular file: {draft}; pass the path of a file, not a directory or special file",
         )
     try:
-        stored = candidate.read_bytes()
+        stored = draft.read_bytes()
     except FileNotFoundError as exc:
         raise Blocked(
-            BlockReason.CANDIDATE_MISSING, f"candidate is absent: {relative}"
+            BlockReason.CANDIDATE_MISSING,
+            f"candidate is absent: {draft}; pass the absolute Draft path that retain-record returned",
         ) from exc
     except OSError as exc:
         raise Blocked(
             BlockReason.CANDIDATE_UNREADABLE,
-            f"candidate cannot be read: {relative}: {exc.strerror or exc}",
+            f"candidate cannot be read: {draft}: {exc.strerror or exc}; fix the file's read permission and repeat the request",
         ) from exc
     try:
         return stored.decode(TEXT_ENCODING)
     except UnicodeDecodeError as exc:
         raise Blocked(
-            BlockReason.PATH_REJECTED, f"candidate is not UTF-8 text: {relative}"
+            BlockReason.PATH_REJECTED,
+            f"candidate is not UTF-8 text: {draft}; save the file as UTF-8 text and repeat the request",
         ) from exc
 
 
-def _run_argv(verb: Sequence[str], relative: str, run_token: str) -> list[str]:
+def _run_argv(verb: Sequence[str], scope: str, run_token: str) -> list[str]:
     return [
         *_RUN_COMMAND,
         *verb,
@@ -789,39 +1031,41 @@ def _run_argv(verb: Sequence[str], relative: str, run_token: str) -> list[str]:
         "--scope-type",
         SCOPE_TYPE,
         "--scope",
-        relative,
+        scope,
         "--run",
         run_token,
     ]
 
 
-def render_argv(relative: str, run_token: str) -> list[str]:
+def render_argv(scope: str, run_token: str) -> list[str]:
     """Return the command that reproduces the complete rendered projection."""
-    return _run_argv(("render",), relative, run_token)
+    return _run_argv(("render",), scope, run_token)
 
 
 def _run_json(
     context: _Context,
     root: pathlib.Path,
     verb: Sequence[str],
-    relative: str,
+    scope: str,
     run_token: str,
 ) -> dict[str, object]:
     stdout = _command(
-        context, _run_argv(verb, relative, run_token), cwd=root, run_token=run_token
+        context, _run_argv(verb, scope, run_token), cwd=root, run_token=run_token
     )
-    return _json_lines(stdout, run_token=run_token)[-1]
+    return _json_lines(
+        stdout, argv=_run_argv(verb, scope, run_token), run_token=run_token
+    )[-1]
 
 
 def _retained_content(
-    context: _Context, root: pathlib.Path, relative: str, run_token: str
+    context: _Context, root: pathlib.Path, scope: str, run_token: str
 ) -> str:
-    replay = _run_json(context, root, ("input",), relative, run_token)
+    replay = _run_json(context, root, ("input",), scope, run_token)
     content = replay.get(SpxField.CONTENT)
     if not isinstance(content, str):
         raise Blocked(
             BlockReason.UNREADABLE_OUTPUT,
-            "retained input carries no content string",
+            f"retained input carries no content string{_RENDER_HINT}",
             run_token=run_token,
         )
     return content
@@ -830,20 +1074,45 @@ def _retained_content(
 def _read_candidate(
     context: _Context, request: Mapping[str, object]
 ) -> dict[str, object]:
-    relative = _candidate_path(request)
-    content = _live_content(_repository_root(context), relative)
+    root = _product_root(context, _checkout_root(request))
+    draft = _listed_draft(context, root, _draft_path(request))
+    content = _draft_content(draft)
     return {
-        ResultField.PATH: relative,
+        ResultField.PATH: str(draft),
         ResultField.SHA256: _sha256(content),
         ResultField.CONTENT: content,
     }
+
+
+def _product_root(context: _Context, named: pathlib.Path) -> pathlib.Path:
+    """Return the repository checkout root ``named`` names, or block naming it."""
+    if not named.is_dir():
+        raise Blocked(
+            BlockReason.PATH_REJECTED,
+            f"root is not a directory: {named}; pass the absolute path of the Product's checkout root",
+        )
+    try:
+        top = _repository_root(
+            _Context(runner=context.runner, cwd=named, writer=context.writer)
+        )
+    except Blocked as exc:
+        raise Blocked(
+            BlockReason.PATH_REJECTED,
+            f"root is no repository checkout: {named}; pass the absolute path of the directory that holds the Product's checkout",
+        ) from exc
+    if top.resolve() != named.resolve():
+        raise Blocked(
+            BlockReason.PATH_REJECTED,
+            f"root is no repository checkout root: {named}; pass the absolute path of the directory that holds the Product's checkout",
+        )
+    return top
 
 
 def _resolve_reference(
     context: _Context, request: Mapping[str, object]
 ) -> dict[str, object]:
     named = _reference_path(request)
-    root = _repository_root(context)
+    root = _product_root(context, _checkout_root(request))
     if pathlib.PurePosixPath(named).is_absolute():
         resolution = Resolution.ABSOLUTE
     elif not _within(root, root / named, named):
@@ -861,19 +1130,24 @@ def _tool_version(
     del request
     version = _command(context, _SPX_VERSION, cwd=context.cwd).strip()
     if not version:
-        raise Blocked(BlockReason.UNREADABLE_OUTPUT, "spx printed no version")
+        raise Blocked(
+            BlockReason.UNREADABLE_OUTPUT,
+            f"`{' '.join(_SPX_VERSION)}` printed no version; confirm spx is "
+            "installed and on PATH",
+        )
     return {ResultField.TOOL_VERSION: version}
 
 
 def _start(context: _Context, request: Mapping[str, object]) -> dict[str, object]:
-    relative = _candidate_path(request)
+    scope = _scope(request)
     expected = _candidate_sha256(request)
-    root = _repository_root(context)
-    content = _live_content(root, relative)
+    root = _product_root(context, _checkout_root(request))
+    draft = _listed_draft(context, root, _draft_path(request))
+    content = _draft_content(draft)
     if _sha256(content) != expected:
         raise Blocked(
             BlockReason.CANDIDATE_CHANGED,
-            "candidate differs from the content read before the run",
+            "candidate differs from the content read before the run; call read-candidate again and restart with the new candidateSha256",
             evidence={
                 ResultField.LIVE_SHA256: _sha256(content),
                 ResultField.SHA256: expected,
@@ -887,11 +1161,11 @@ def _start(context: _Context, request: Mapping[str, object]) -> dict[str, object
         "--scope-type",
         SCOPE_TYPE,
         "--scope",
-        relative,
+        scope,
         "--input",
-        relative,
+        str(draft),
     ]
-    lines = _json_lines(_command(context, argv, cwd=root))
+    lines = _json_lines(_command(context, argv, cwd=root), argv=argv)
     run_token = next(
         (
             token
@@ -903,12 +1177,17 @@ def _start(context: _Context, request: Mapping[str, object]) -> dict[str, object
         None,
     )
     if run_token is None:
-        raise Blocked(BlockReason.UNREADABLE_OUTPUT, "start printed no run locator")
-    retained = _retained_content(context, root, relative, run_token)
+        raise Blocked(
+            BlockReason.UNREADABLE_OUTPUT,
+            f"`{' '.join(argv)}` printed no line carrying a run locator and "
+            "run token; confirm the installed spx version supports the run "
+            "`start` verb",
+        )
+    retained = _retained_content(context, root, scope, run_token)
     if retained != content:
         raise Blocked(
             BlockReason.RETAINED_INPUT_MISMATCH,
-            "retained input differs from the candidate the runner read",
+            "retained input differs from the candidate the runner read; the candidate changed during start, so repeat read-candidate and start",
             run_token=run_token,
             evidence={
                 ResultField.RETAINED_SHA256: _sha256(retained),
@@ -917,7 +1196,7 @@ def _start(context: _Context, request: Mapping[str, object]) -> dict[str, object
         )
     return {
         ResultField.RUN_TOKEN: run_token,
-        ResultField.PATH: relative,
+        ResultField.PATH: str(draft),
         ResultField.SHA256: _sha256(content),
     }
 
@@ -929,10 +1208,10 @@ def _append(
     noun: str,
     idempotency_key: str,
 ) -> dict[str, object]:
-    relative = _candidate_path(request)
+    scope = _scope(request)
     run_token = _run_token(request)
     argv = [
-        *_run_argv((noun, "add"), relative, run_token),
+        *_run_argv((noun, "add"), scope, run_token),
         "--idempotency-key",
         idempotency_key,
         "--payload",
@@ -941,11 +1220,11 @@ def _append(
     stdout = _command(
         context,
         argv,
-        cwd=_repository_root(context),
+        cwd=_product_root(context, _checkout_root(request)),
         stdin=_payload_text(request),
         payload_key=idempotency_key,
     )
-    accepted = _json_lines(stdout)[-1]
+    accepted = _json_lines(stdout, argv=argv)[-1]
     return {
         ResultField.RUN_TOKEN: run_token,
         ResultField.IDEMPOTENCY_KEY: idempotency_key,
@@ -958,13 +1237,13 @@ def _add_scope(context: _Context, request: Mapping[str, object]) -> dict[str, ob
     return _append(context, request, noun="scope", idempotency_key=_unit_id(request))
 
 
-def finding_key(unit_id: str, ordinal: int, rule: str) -> str:
-    """Return the idempotency key of one finding on one unit."""
-    return f"{unit_id}{IDEMPOTENCY_KEY_SEPARATOR}finding-{ordinal:03d}-{rule}"
+def finding_key(unit_id: str, rule: str) -> str:
+    """Return the idempotency key of the one finding of a rule on one unit."""
+    return f"{unit_id}{IDEMPOTENCY_KEY_SEPARATOR}{rule}"
 
 
 def _add_finding(context: _Context, request: Mapping[str, object]) -> dict[str, object]:
-    key = finding_key(_unit_id(request), _ordinal(request), _finding_rule(request))
+    key = finding_key(_unit_id(request), _finding_rule(request))
     return _append(context, request, noun="finding", idempotency_key=key)
 
 
@@ -976,14 +1255,14 @@ def _finding_entries(
     if not isinstance(groups, dict):
         raise Blocked(
             BlockReason.UNREADABLE_OUTPUT,
-            "rendered projection carries no findings object",
+            f"rendered projection carries no findings object{_RENDER_HINT}",
         )
     entries: dict[int, dict[str, object]] = {}
     for group in groups.values():
         if not isinstance(group, list):
             raise Blocked(
                 BlockReason.UNREADABLE_OUTPUT,
-                "rendered findings group is not an array",
+                f"rendered findings group is not an array{_RENDER_HINT}",
             )
         for entry in group:
             seq = entry.get(SpxField.SEQ) if isinstance(entry, dict) else None
@@ -991,34 +1270,35 @@ def _finding_entries(
             if not isinstance(seq, int) or not isinstance(payload, dict):
                 raise Blocked(
                     BlockReason.UNREADABLE_OUTPUT,
-                    "rendered finding lacks an integer seq and a payload object",
+                    f"rendered finding lacks an integer seq and a payload object{_RENDER_HINT}",
                 )
             entries.setdefault(seq, payload)
     return sorted(entries.items())
 
 
 def _reconcile(context: _Context, request: Mapping[str, object]) -> dict[str, object]:
-    relative = _candidate_path(request)
+    scope = _scope(request)
     run_token = _run_token(request)
-    root = _repository_root(context)
-    retained = _retained_content(context, root, relative, run_token)
-    live = _live_content(root, relative)
+    root = _product_root(context, _checkout_root(request))
+    draft = _listed_draft(context, root, _draft_path(request))
+    retained = _retained_content(context, root, scope, run_token)
+    live = _draft_content(draft)
     if live != retained:
         raise Blocked(
             BlockReason.CANDIDATE_CHANGED,
-            "candidate differs from the retained input",
+            "candidate differs from the retained input; the candidate changed after start, so call read-candidate again and start a new run for the changed content",
             evidence={
                 ResultField.RETAINED_SHA256: _sha256(retained),
                 ResultField.LIVE_SHA256: _sha256(live),
             },
         )
-    run_status = _run_json(context, root, ("status",), relative, run_token)
-    projection = _run_json(context, root, ("render",), relative, run_token)
+    run_status = _run_json(context, root, ("status",), scope, run_token)
+    projection = _run_json(context, root, ("render",), scope, run_token)
     units = projection.get(SpxField.AUDIT_SCOPE_UNITS)
     if not isinstance(units, list) or not all(isinstance(unit, dict) for unit in units):
         raise Blocked(
             BlockReason.UNREADABLE_OUTPUT,
-            f"rendered projection lacks a {SpxField.AUDIT_SCOPE_UNITS} array of objects",
+            f"rendered projection lacks a {SpxField.AUDIT_SCOPE_UNITS} array of objects{_RENDER_HINT}",
         )
     scope_units = [
         {
@@ -1050,17 +1330,17 @@ def _reconcile(context: _Context, request: Mapping[str, object]) -> dict[str, ob
 
 
 def _finish(context: _Context, request: Mapping[str, object]) -> dict[str, object]:
-    relative = _candidate_path(request)
+    scope = _scope(request)
     run_token = _run_token(request)
     terminal = _terminal_status(request)
-    root = _repository_root(context)
+    root = _product_root(context, _checkout_root(request))
     finish_argv = [
-        *_run_argv(("finish",), relative, run_token),
+        *_run_argv(("finish",), scope, run_token),
         "--terminal-status",
         terminal,
     ]
     _command(context, finish_argv, cwd=root)
-    projection = _run_json(context, root, ("render",), relative, run_token)
+    projection = _run_json(context, root, ("render",), scope, run_token)
     return {
         ResultField.RUN_TOKEN: run_token,
         ResultField.RUN: {
@@ -1071,7 +1351,7 @@ def _finish(context: _Context, request: Mapping[str, object]) -> dict[str, objec
         ResultField.FINDINGS: [
             payload for _seq, payload in _finding_entries(projection)
         ],
-        ResultField.RENDER_COMMAND: shlex.join(render_argv(relative, run_token)),
+        ResultField.RENDER_COMMAND: shlex.join(render_argv(scope, run_token)),
     }
 
 
@@ -1088,7 +1368,7 @@ def _connection(
     if not isinstance(connection, dict):
         raise Blocked(
             BlockReason.UNREADABLE_OUTPUT,
-            f"store answer carries no {_AUTHORITY_CONNECTIONS[kind]} connection",
+            f"store answer carries no {_AUTHORITY_CONNECTIONS[kind]} connection{_STORE_HINT}",
         )
     return connection
 
@@ -1132,19 +1412,20 @@ def _read_connection(
         if cursor is not None:
             argv += ["-f", f"after={cursor}"]
         connection = _connection(
-            _json_lines(_command(context, argv, cwd=context.cwd))[-1], kind
+            _json_lines(_command(context, argv, cwd=context.cwd), argv=argv)[-1],
+            kind,
         )
         nodes = connection.get(StoreField.NODES)
         info = connection.get(StoreField.PAGE_INFO)
         if not isinstance(nodes, list) or not isinstance(info, dict):
             raise Blocked(
                 BlockReason.UNREADABLE_OUTPUT,
-                f"{kind} page carries no nodes array and pageInfo object",
+                f"{kind} page carries no nodes array and pageInfo object{_STORE_HINT}",
             )
         if not all(isinstance(node, dict) for node in nodes):
             raise Blocked(
                 BlockReason.UNREADABLE_OUTPUT,
-                f"{kind} page holds an entry that is not an object",
+                f"{kind} page holds an entry that is not an object{_STORE_HINT}",
             )
         entries.extend(_event(node) for node in nodes)
         if info.get(StoreField.HAS_NEXT_PAGE) is not True:
@@ -1153,12 +1434,12 @@ def _read_connection(
         if not isinstance(cursor, str) or not cursor:
             raise Blocked(
                 BlockReason.UNREADABLE_OUTPUT,
-                f"{kind} page reports a further page and no end cursor",
+                f"{kind} page reports a further page and no end cursor{_STORE_HINT}",
             )
     bound = f"{AUTHORITY_PAGE_SIZE} {kind} per page, {AUTHORITY_MAX_PAGES} pages"
     raise Blocked(
         BlockReason.PAGE_BOUND_REACHED,
-        f"the {kind} read is not complete at {bound}",
+        f"the {kind} read is not complete at {bound}{_BOUND_HINT}",
         evidence={ResultField.BOUND: bound},
     )
 
@@ -1189,14 +1470,14 @@ def _read_published(
         "-F",
         f"n={number}",
     ]
-    node: object = _json_lines(_command(context, argv, cwd=context.cwd))[-1]
+    node: object = _json_lines(_command(context, argv, cwd=context.cwd), argv=argv)[-1]
     for key in (StoreField.DATA, StoreField.REPOSITORY, StoreField.ISSUE):
         node = node.get(key) if isinstance(node, dict) else None
     body = node.get(StoreField.BODY) if isinstance(node, dict) else None
     if not isinstance(body, str):
         raise Blocked(
             BlockReason.UNREADABLE_OUTPUT,
-            f"store answer carries no issue {StoreField.BODY} string",
+            f"store answer carries no issue {StoreField.BODY} string{_STORE_HINT}",
         )
     return {ResultField.ISSUE: request[RequestField.ISSUE], ResultField.BODY: body}
 
@@ -1211,11 +1492,11 @@ def _field_values(node: Mapping[str, object]) -> dict[str, object]:
         bound = f"{ISSUE_FIELD_VALUES_PAGE_SIZE} issue field values per issue"
         raise Blocked(
             BlockReason.PAGE_BOUND_REACHED,
-            f"the issue field values read is not complete at {bound}",
+            f"the issue field values read is not complete at {bound}{_BOUND_HINT}",
             evidence={ResultField.BOUND: bound},
         )
     for entry in entries if isinstance(entries, list) else []:
-        field = entry.get("field") if isinstance(entry, dict) else None
+        field = entry.get(StoreField.FIELD) if isinstance(entry, dict) else None
         name = field.get(StoreField.NAME) if isinstance(field, dict) else None
         if name == PRODUCT_FIELD:
             values[PRODUCT_FIELD] = entry.get(StoreField.NAME)
@@ -1235,16 +1516,20 @@ def _field_values(node: Mapping[str, object]) -> dict[str, object]:
 def _read_relations(
     context: _Context, request: Mapping[str, object]
 ) -> dict[str, object]:
-    """Return the issue's Product and Parent, its Parent's Product, and its children.
+    """Return the issue's Product and Parent, its absorber, and its children.
 
-    Reads every issue of the store's repository within the page bound; a child
-    is an issue whose ``Parent`` number field equals the named issue's number,
-    and an absorber is an issue whose ``Predecessors`` text field, split at
-    every comma followed by one space, holds the named issue's identity.
+    The absorber is the issue the named issue's duplicate link names, and none
+    when the named issue is not closed as a duplicate. The children are read
+    through the store's filter on the ``Parent`` number field, one page of
+    ``AUTHORITY_PAGE_SIZE`` Children per call, at most ``AUTHORITY_MAX_PAGES``
+    pages; a read that fills the bound blocks and returns no relation. A
+    duplicate link that names an issue of another repository than the named
+    issue's store blocks, naming both stores, and returns no relation.
     """
     owner, repository, number = _issue_identity(request)
-    target = int(number)
-    by_number: dict[int, dict[str, object]] = {}
+    own: dict[str, object] | None = None
+    absorbers: list[int] = []
+    children: list[dict[str, object]] = []
     cursor: str | None = None
     for _page in range(AUTHORITY_MAX_PAGES):
         argv = [
@@ -1255,147 +1540,404 @@ def _read_relations(
             f"o={owner}",
             "-f",
             f"r={repository}",
+            "-F",
+            f"n={number}",
+            "-F",
+            f"p={number}",
         ]
         if cursor is not None:
             argv += ["-f", f"after={cursor}"]
-        node: object = _json_lines(_command(context, argv, cwd=context.cwd))[-1]
-        for key in (StoreField.DATA, StoreField.REPOSITORY, StoreField.ISSUES):
+        node: object = _json_lines(_command(context, argv, cwd=context.cwd), argv=argv)[
+            -1
+        ]
+        for key in (StoreField.DATA, StoreField.REPOSITORY):
             node = node.get(key) if isinstance(node, dict) else None
-        nodes = node.get(StoreField.NODES) if isinstance(node, dict) else None
-        info = node.get(StoreField.PAGE_INFO) if isinstance(node, dict) else None
-        if not isinstance(nodes, list) or not isinstance(info, dict):
+        named = node.get(StoreField.ISSUE) if isinstance(node, dict) else None
+        page = node.get(StoreField.ISSUES) if isinstance(node, dict) else None
+        nodes = page.get(StoreField.NODES) if isinstance(page, dict) else None
+        info = page.get(StoreField.PAGE_INFO) if isinstance(page, dict) else None
+        if (
+            not isinstance(named, dict)
+            or not isinstance(nodes, list)
+            or not isinstance(info, dict)
+        ):
             raise Blocked(
                 BlockReason.UNREADABLE_OUTPUT,
-                "relations page carries no nodes array and pageInfo object",
+                f"relations page carries no issue object, nodes array, and pageInfo object{_STORE_HINT}",
             )
+        if own is None:
+            own = _field_values(named)
+            link = named.get(StoreField.DUPLICATE_OF)
+            if isinstance(link, dict) and isinstance(link.get(StoreField.NUMBER), int):
+                link_repository = link.get(StoreField.REPOSITORY)
+                link_store = (
+                    link_repository.get(StoreField.NAME_WITH_OWNER)
+                    if isinstance(link_repository, dict)
+                    else None
+                )
+                if not isinstance(link_store, str) or not link_store:
+                    raise Blocked(
+                        BlockReason.UNREADABLE_OUTPUT,
+                        f"duplicate link of {owner}/{repository}#{number} names no "
+                        f"repository{_STORE_HINT}",
+                    )
+                if link_store.casefold() != f"{owner}/{repository}".casefold():
+                    raise Blocked(
+                        BlockReason.UNREADABLE_OUTPUT,
+                        f"{owner}/{repository}#{number} is closed as a duplicate of "
+                        f"{link_store}#{link[StoreField.NUMBER]}, outside the "
+                        f"declared store {owner}/{repository}",
+                    )
+                absorbers = [link[StoreField.NUMBER]]
         for entry in nodes:
             numbered = entry.get(StoreField.NUMBER) if isinstance(entry, dict) else None
             if not isinstance(numbered, int):
                 raise Blocked(
                     BlockReason.UNREADABLE_OUTPUT,
-                    "relations page holds an entry with no issue number",
+                    f"relations page holds an entry with no issue number{_STORE_HINT}",
                 )
-            by_number[numbered] = _field_values(entry)
+            children.append(
+                {
+                    ResultField.NUMBER: numbered,
+                    ResultField.PRODUCT: _field_values(entry).get(PRODUCT_FIELD),
+                }
+            )
         if info.get(StoreField.HAS_NEXT_PAGE) is not True:
-            own = by_number.get(target, {})
-            parent = own.get(PARENT_FIELD)
             return {
                 ResultField.ISSUE: request[RequestField.ISSUE],
                 ResultField.PRODUCT: own.get(PRODUCT_FIELD),
-                ResultField.PARENT: parent,
-                ResultField.PARENT_PRODUCT: (
-                    by_number.get(parent, {}).get(PRODUCT_FIELD)
-                    if isinstance(parent, int)
-                    else None
-                ),
-                ResultField.CHILDREN: [
-                    {
-                        ResultField.NUMBER: child,
-                        ResultField.PRODUCT: values.get(PRODUCT_FIELD),
-                    }
-                    for child, values in sorted(by_number.items())
-                    if values.get(PARENT_FIELD) == target
-                ],
-                ResultField.ABSORBERS: [
-                    absorber
-                    for absorber, values in sorted(by_number.items())
-                    if request[RequestField.ISSUE]
-                    in str(values.get(PREDECESSORS_FIELD, "")).split(
-                        PREDECESSOR_SEPARATOR
-                    )
-                    and f"{owner}/{repository}#{absorber}"
-                    not in str(own.get(PREDECESSORS_FIELD, "")).split(
-                        PREDECESSOR_SEPARATOR
-                    )
-                ],
+                ResultField.PARENT: own.get(PARENT_FIELD),
+                ResultField.CHILDREN: children,
+                ResultField.ABSORBERS: absorbers,
             }
         cursor = info.get(StoreField.END_CURSOR)
         if not isinstance(cursor, str) or not cursor:
             raise Blocked(
                 BlockReason.UNREADABLE_OUTPUT,
-                "relations page reports a further page and no end cursor",
+                f"relations page reports a further page and no end cursor{_STORE_HINT}",
             )
-    bound = f"{AUTHORITY_PAGE_SIZE} issues per page, {AUTHORITY_MAX_PAGES} pages"
+    bound = f"{AUTHORITY_PAGE_SIZE} Children per page, {AUTHORITY_MAX_PAGES} pages"
     raise Blocked(
         BlockReason.PAGE_BOUND_REACHED,
-        f"the issues read is not complete at {bound}",
+        f"the Children read is not complete at {bound}{_BOUND_HINT}",
         evidence={ResultField.BOUND: bound},
     )
 
 
-TITLE_WORD_LIMIT: Final = 15
-INTENT_WORD_LIMIT: Final = 60
-_FRONT_MATTER_PATTERN: Final = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
-_TITLE_PATTERN: Final = re.compile(r"^title:[ \t]*(.*)$", re.MULTILINE)
-_LINK_PATTERN: Final = re.compile(r"\[([^\]]*)\]\([^)]*\)")
-_LIST_MARKER_PATTERN: Final = re.compile(r"^[ \t]*(?:[-*]|\d+\.)[ \t]+", re.MULTILINE)
-_EMPHASIS_PATTERN: Final = re.compile(r"\*+|_{2,}")
-_HEADING_PATTERN: Final = re.compile(r"##[ \t]+(.+?)[ \t]*$")
+#: The record keys a Change Draft carries, in order; the holder stays in the store.
+DRAFT_KEYS: Final = (
+    "title",
+    "product",
+    "maturity",
+    "lifecycle",
+    "parent",
+    "predecessors",
+    "blockers",
+    "base",
+    "priority",
+    "primary_value",
+    "investment",
+)
+#: The organization issue field that holds each single-valued record key.
+FIELD_HOMES: Final[Mapping[str, str]] = {
+    "product": "Product",
+    "maturity": "Maturity",
+    "lifecycle": "Lifecycle",
+    "base": "Base",
+    "priority": "Priority",
+    "primary_value": "Value",
+    "investment": "Investment",
+}
+_RECORD_QUERY: Final = (
+    "query($o:String!,$r:String!,$n:Int!)"
+    "{repository(owner:$o,name:$r){issue(number:$n){title body createdAt lastEditedAt "
+    f"issueFieldValues(first:{ISSUE_FIELD_VALUES_PAGE_SIZE})"
+    "{pageInfo{hasNextPage} nodes{... on IssueFieldNumberValue{value field{... on IssueFieldNumber{name}}}"
+    " ... on IssueFieldTextValue{value field{... on IssueFieldText{name}}}"
+    " ... on IssueFieldSingleSelectValue{name field{... on IssueFieldSingleSelect"
+    "{name}}}}}}}}"
+)
+BLOCKERS_PAGE_SIZE: Final = 100
+_ISSUE_URL_PATTERN: Final = re.compile(
+    r"https://github\.com/([A-Za-z0-9][A-Za-z0-9-]*)/([A-Za-z0-9._-]+)/issues/([1-9][0-9]*)"
+)
+_DECISION_SUFFIXES: Final = (".adr.md", ".pdr.md")
+_PLAIN_SCALAR: Final = re.compile(r"[A-Za-z0-9](?:[^:#\n]|:(?! )|(?<! )#)*")
 
 
-def count_words(text: str) -> int:
-    """Count words: whitespace-separated tokens that hold a letter or a digit.
-
-    A list marker and emphasis markup carry no word, a link counts its text, and
-    a label such as ``What:`` counts as one word.
-    """
-    plain = _LINK_PATTERN.sub(r"\1", text)
-    plain = _LIST_MARKER_PATTERN.sub("", plain)
-    plain = _EMPHASIS_PATTERN.sub("", plain)
-    return len([token for token in plain.split() if any(c.isalnum() for c in token)])
+def _yaml_scalar(value: object) -> str:
+    """Write one front-matter scalar, quoting text YAML would misread."""
+    if value is None:
+        return "null"
+    text = str(value)
+    if _PLAIN_SCALAR.fullmatch(text) and text not in ("null", "true", "false"):
+        return text
+    return json.dumps(text)
 
 
-def _body_sections(body: str) -> dict[str, str]:
-    """Map each level-two heading outside a code fence to its text."""
-    sections: dict[str, list[str]] = {}
-    current: list[str] | None = None
-    fenced = False
-    for line in body.splitlines():
-        if line.lstrip().startswith("```"):
-            fenced = not fenced
-        heading = None if fenced else _HEADING_PATTERN.match(line)
-        if heading:
-            current = sections.setdefault(heading.group(1), [])
-        elif current is not None:
-            current.append(line)
-    return {name: "\n".join(lines) for name, lines in sections.items()}
+def _single_values(node: Mapping[str, object]) -> dict[str, object]:
+    """Return every field value one issue node carries, keyed by field name."""
+    values: dict[str, object] = {}
+    container = node.get(StoreField.ISSUE_FIELD_VALUES)
+    info = container.get(StoreField.PAGE_INFO) if isinstance(container, dict) else None
+    if isinstance(info, dict) and info.get(StoreField.HAS_NEXT_PAGE) is True:
+        bound = f"{ISSUE_FIELD_VALUES_PAGE_SIZE} issue field values per issue"
+        raise Blocked(
+            BlockReason.PAGE_BOUND_REACHED,
+            f"the issue field values read is not complete at {bound}{_BOUND_HINT}",
+            evidence={ResultField.BOUND: bound},
+        )
+    entries = container.get(StoreField.NODES) if isinstance(container, dict) else None
+    for entry in entries if isinstance(entries, list) else []:
+        field = entry.get(StoreField.FIELD) if isinstance(entry, dict) else None
+        name = field.get(StoreField.NAME) if isinstance(field, dict) else None
+        if not isinstance(name, str):
+            continue
+        if isinstance(entry.get(StoreField.NAME), str):
+            values[name] = entry[StoreField.NAME]
+        elif isinstance(entry.get(StoreField.VALUE), int | float) and not isinstance(
+            entry.get(StoreField.VALUE), bool
+        ):
+            values[name] = int(entry[StoreField.VALUE])
+        elif isinstance(entry.get(StoreField.VALUE), str):
+            values[name] = entry[StoreField.VALUE]
+    return values
 
 
-def _count_limits(
+def _blocker_references(
+    context: _Context, owner: str, repository: str, number: str
+) -> list[str]:
+    """Return the issue's native blockers as owner/repo#N references, or block."""
+    argv = [
+        GH_EXECUTABLE,
+        "api",
+        f"repos/{owner}/{repository}/issues/{number}/dependencies/blocked_by",
+        "--method",
+        "GET",
+        "-F",
+        f"per_page={BLOCKERS_PAGE_SIZE}",
+    ]
+    try:
+        entries: object = json.loads(_command(context, argv, cwd=context.cwd))
+    except ValueError as exc:
+        raise Blocked(
+            BlockReason.UNREADABLE_OUTPUT,
+            f"`{' '.join(argv)}` printed no JSON{_STORE_HINT}",
+        ) from exc
+    if not isinstance(entries, list):
+        raise Blocked(
+            BlockReason.UNREADABLE_OUTPUT,
+            f"the blockers answer is no array{_STORE_HINT}",
+        )
+    if len(entries) >= BLOCKERS_PAGE_SIZE:
+        bound = f"{BLOCKERS_PAGE_SIZE} blockers, one page"
+        raise Blocked(
+            BlockReason.PAGE_BOUND_REACHED,
+            f"the blockers read is not complete at {bound}{_BOUND_HINT}",
+            evidence={ResultField.BOUND: bound},
+        )
+    references: list[str] = []
+    for entry in entries:
+        url = entry.get("html_url") if isinstance(entry, dict) else None
+        found = _ISSUE_URL_PATTERN.fullmatch(url) if isinstance(url, str) else None
+        if found is None:
+            raise Blocked(
+                BlockReason.UNREADABLE_OUTPUT,
+                f"a blocker carries no issue URL{_STORE_HINT}",
+            )
+        references.append("{}/{}#{}".format(*found.groups()))
+    return references
+
+
+def _created_draft(context: _Context, root: pathlib.Path) -> tuple[str, pathlib.Path]:
+    """Create one empty Change Draft through SPX; return its identifier and absolute path."""
+    created = _json_lines(
+        _command(context, DRAFT_CREATE_COMMAND, cwd=root),
+        argv=DRAFT_CREATE_COMMAND,
+    )[-1]
+    draft_id = created.get(SpxField.DRAFT_ID)
+    reported = created.get(SpxField.PATH)
+    if (
+        not isinstance(draft_id, str)
+        or not draft_id
+        or not isinstance(reported, str)
+        or not pathlib.PurePosixPath(reported).is_absolute()
+    ):
+        raise Blocked(
+            BlockReason.UNREADABLE_OUTPUT,
+            f"`{' '.join(DRAFT_CREATE_COMMAND)}` printed no {SpxField.DRAFT_ID} "
+            f"string and absolute {SpxField.PATH}; run it by hand and confirm "
+            "the installed spx version reports the created Draft's identifier "
+            "and absolute path",
+        )
+    return draft_id, pathlib.Path(reported)
+
+
+def _written_draft(context: _Context, path: pathlib.Path, draft: str) -> None:
+    """Write ``draft`` to the file SPX created, then require it to read back unchanged."""
+    try:
+        context.writer(path, draft.encode(TEXT_ENCODING))
+    except OSError as exc:
+        raise Blocked(
+            BlockReason.PATH_REJECTED,
+            f"the Draft file SPX created cannot be written: {path}: {exc.strerror or exc}; fix the draft store's write permission and repeat retain-record",
+        ) from exc
+    retained = _draft_content(path)
+    if retained != draft:
+        raise Blocked(
+            BlockReason.RETAINED_INPUT_MISMATCH,
+            f"the Draft at {path} differs from the Draft the runner composed; repeat retain-record, and report this block when it repeats",
+            evidence={
+                ResultField.RETAINED_SHA256: _sha256(retained),
+                ResultField.SHA256: _sha256(draft),
+            },
+        )
+
+
+def _retain_record(
     context: _Context, request: Mapping[str, object]
 ) -> dict[str, object]:
-    """Count the title's words and the Intent section's words, labels included."""
-    relative = _candidate_path(request)
-    content = _live_content(_repository_root(context), relative)
-    front = _FRONT_MATTER_PATTERN.match(content)
-    body = content[front.end() :] if front else content
-    title_match = _TITLE_PATTERN.search(front.group(1)) if front else None
-    title = title_match.group(1).strip().strip("\"'") if title_match else ""
-    measured: list[dict[str, object]] = [
-        {
-            ResultField.SECTION: "title",
-            ResultField.LIMIT: TITLE_WORD_LIMIT,
-            ResultField.COUNT: len(title.split()),
-        }
+    """Compose the Change Draft of the named issue and retain it through SPX.
+
+    The Draft is composed from each part's home in the store and written to
+    the one file ``spx draft create --kind change`` creates in the draft store
+    every worktree shares, so the record reaches that store without a copy any
+    session writes.
+    """
+    owner, repository, number = _issue_identity(request)
+    root = _product_root(context, _checkout_root(request))
+    argv = [
+        *_GRAPHQL,
+        "-f",
+        f"query={_RECORD_QUERY}",
+        "-f",
+        f"o={owner}",
+        "-f",
+        f"r={repository}",
+        "-F",
+        f"n={number}",
     ]
-    sections = _body_sections(body)
-    if "Intent" in sections:
-        measured.append(
-            {
-                ResultField.SECTION: "Intent",
-                ResultField.LIMIT: INTENT_WORD_LIMIT,
-                ResultField.COUNT: count_words(sections["Intent"]),
-            }
+    node: object = _json_lines(_command(context, argv, cwd=context.cwd), argv=argv)[-1]
+    for key in (StoreField.DATA, StoreField.REPOSITORY, StoreField.ISSUE):
+        node = node.get(key) if isinstance(node, dict) else None
+    if (
+        not isinstance(node, dict)
+        or not isinstance(node.get(StoreField.TITLE), str)
+        or not isinstance(node.get(StoreField.BODY), str)
+    ):
+        raise Blocked(
+            BlockReason.UNREADABLE_OUTPUT,
+            f"store answer carries no issue title and body strings{_STORE_HINT}",
+        )
+    values = _single_values(node)
+    parent = values.get(PARENT_FIELD)
+    predecessors = [
+        entry
+        for entry in str(values.get(PREDECESSORS_FIELD, "")).split(
+            PREDECESSOR_SEPARATOR
+        )
+        if entry
+    ]
+    record: dict[str, object] = {
+        "title": node[StoreField.TITLE],
+        "parent": f"{owner}/{repository}#{parent}" if isinstance(parent, int) else None,
+        "predecessors": predecessors,
+        "blockers": _blocker_references(context, owner, repository, number),
+    }
+    for key, home in FIELD_HOMES.items():
+        record[key] = values.get(home)
+    lines = ["---"]
+    for key in DRAFT_KEYS:
+        if key == "base" and record["base"] is None:
+            continue
+        value = record[key]
+        if isinstance(value, list):
+            lines.append(f"{key}: [{', '.join(value)}]")
+        else:
+            lines.append(f"{key}: {_yaml_scalar(value)}")
+    body = str(node[StoreField.BODY]).replace("\r\n", "\n")
+    draft = "\n".join([*lines, "---", "", body.rstrip("\n"), ""])
+    draft_id, path = _created_draft(context, root)
+    _written_draft(context, path, draft)
+    return {
+        ResultField.ISSUE: request[RequestField.ISSUE],
+        ResultField.DRAFT_ID: draft_id,
+        ResultField.PATH: str(path),
+        ResultField.SHA256: _sha256(draft),
+        ResultField.MATURITY: record["maturity"],
+        ResultField.LIFECYCLE: record["lifecycle"],
+        ResultField.BASE: record["base"],
+        ResultField.EDITED_AT: node.get("lastEditedAt") or node.get("createdAt"),
+    }
+
+
+def _ref(request: Mapping[str, object]) -> str:
+    """Return the commit a request names; a ref that could pass for an option blocks."""
+    named = _string(request, RequestField.REF)
+    if (
+        named.startswith("-")
+        or _system_text_defect(named) is not None
+        or any(character.isspace() for character in named)
+    ):
+        raise Blocked(
+            BlockReason.INVALID_REQUEST,
+            f"{RequestField.REF} must name a commit, received {named!r}; pass a full commit SHA or a ref such as origin/main",
+        )
+    return named
+
+
+def _read_at(context: _Context, request: Mapping[str, object]) -> dict[str, object]:
+    """Return one file as the named commit holds it, with whether it is present."""
+    relative = _record_path(request)
+    root = _product_root(context, _checkout_root(request))
+    ref = _ref(request)
+    argv = [GIT_EXECUTABLE, "cat-file", "-e", f"{ref}:{relative}"]
+    present = context.runner(argv, cwd=root, stdin=None).exit_code == 0
+    content = (
+        _command(context, [GIT_EXECUTABLE, "show", f"{ref}:{relative}"], cwd=root)
+        if present
+        else ""
+    )
+    return {
+        ResultField.REF: ref,
+        ResultField.PATH: relative,
+        ResultField.PRESENT: present,
+        ResultField.CONTENT: content,
+    }
+
+
+def _governing_decisions(
+    context: _Context, request: Mapping[str, object]
+) -> dict[str, object]:
+    """List the Decision Records at each directory from ``spx/`` down to the path."""
+    relative = _record_path(request)
+    root = _product_root(context, _checkout_root(request))
+    ref = _ref(request)
+    parts = pathlib.PurePosixPath(relative).parts
+    if not parts or parts[0] != "spx":
+        raise Blocked(
+            BlockReason.PATH_REJECTED,
+            f"path lies outside spx/: {relative}; pass the path of a Node or Decision Record from spx/",
+        )
+    last = len(parts) if not relative.endswith(_DECISION_SUFFIXES) else len(parts) - 1
+    decisions: list[str] = []
+    for depth in range(1, last + 1):
+        directory = "/".join(parts[:depth])
+        listing = _command(
+            context,
+            [GIT_EXECUTABLE, "ls-tree", "--name-only", ref, "--", f"{directory}/"],
+            cwd=root,
+        )
+        decisions.extend(
+            entry
+            for entry in sorted(listing.splitlines())
+            if entry.endswith(_DECISION_SUFFIXES)
+            and "/" not in entry[len(directory) + 1 :]
         )
     return {
+        ResultField.REF: ref,
         ResultField.PATH: relative,
-        ResultField.SHA256: _sha256(content),
-        ResultField.LIMITS: measured,
-        ResultField.VIOLATIONS: [
-            item
-            for item in measured
-            if int(str(item[ResultField.COUNT])) > int(str(item[ResultField.LIMIT]))
-        ],
+        ResultField.DECISIONS: decisions,
     }
 
 
@@ -1413,7 +1955,9 @@ _HANDLERS: Final[
     Operation.READ_AUTHORITY: _read_authority,
     Operation.READ_PUBLISHED: _read_published,
     Operation.READ_RELATIONS: _read_relations,
-    Operation.COUNT_LIMITS: _count_limits,
+    Operation.RETAIN_RECORD: _retain_record,
+    Operation.READ_AT: _read_at,
+    Operation.GOVERNING_DECISIONS: _governing_decisions,
 }
 
 
@@ -1428,18 +1972,26 @@ def _parse_request(text: str) -> dict[str, object]:
         request = json.loads(text)
     except json.JSONDecodeError as exc:
         raise Blocked(
-            BlockReason.INVALID_REQUEST, f"request is not JSON: {exc.msg}"
+            BlockReason.INVALID_REQUEST,
+            f"request is not JSON: {exc.msg} at line {exc.lineno} column {exc.colno}; write the request as one JSON object and pass it again",
         ) from exc
     except ValueError as exc:
         raise Blocked(
-            BlockReason.INVALID_REQUEST, f"request cannot be parsed: {exc}"
+            BlockReason.INVALID_REQUEST,
+            f"request cannot be parsed: {exc}; write the request as one JSON object and pass it again",
         ) from exc
     except RecursionError as exc:
         raise Blocked(
-            BlockReason.INVALID_REQUEST, "request nests too deeply to parse"
+            BlockReason.INVALID_REQUEST,
+            "request nests too deeply to parse; flatten the request to the fields its operation takes",
         ) from exc
     if not isinstance(request, dict):
-        raise Blocked(BlockReason.INVALID_REQUEST, "request must be a JSON object")
+        raise Blocked(
+            BlockReason.INVALID_REQUEST,
+            f"request must be a JSON object, received a JSON "
+            f"{type(request).__name__}; write the request file as "
+            '`{"operation": ...}` and pass its path',
+        )
     return request
 
 
@@ -1462,7 +2014,11 @@ def _blocked_result(
 
 
 def execute(
-    request_text: str, *, cwd: pathlib.Path, runner: CommandRunner
+    request_text: str,
+    *,
+    cwd: pathlib.Path,
+    runner: CommandRunner,
+    writer: DraftWriter = write_draft,
 ) -> tuple[ExitCode, dict[str, object]]:
     """Perform one request and return its exit code and result object.
 
@@ -1477,7 +2033,9 @@ def execute(
         request_token = _request_token(request)
         operation = _named_operation(request)
         validated = validate_request(request)
-        values = _HANDLERS[validated](_Context(runner=runner, cwd=cwd), request)
+        values = _HANDLERS[validated](
+            _Context(runner=runner, cwd=cwd, writer=writer), request
+        )
     except Blocked as blocked:
         return _blocked_result(operation, blocked, request_token)
     return ExitCode.OK, {
@@ -1503,7 +2061,8 @@ def _serialized(code: ExitCode, result: Mapping[str, object]) -> tuple[ExitCode,
         code, blocked = _blocked_result(
             Operation(named) if isinstance(named, str) else None,
             Blocked(
-                BlockReason.UNREADABLE_OUTPUT, "result nests too deeply to serialize"
+                BlockReason.UNREADABLE_OUTPUT,
+                "result nests too deeply to serialize; report this block, since the operation's result cannot be printed",
             ),
             token if isinstance(token, str) else NOT_STARTED,
         )
@@ -1515,6 +2074,7 @@ def main(
     stdin: TextIO | None = None,
     stdout: TextIO | None = None,
     runner: CommandRunner = run_subprocess,
+    writer: DraftWriter = write_draft,
 ) -> int:
     """Read one request on stdin, write one result on stdout."""
     sink = sys.stdout if stdout is None else stdout
@@ -1523,17 +2083,25 @@ def main(
     except UnicodeDecodeError:
         code, result = _blocked_result(
             None,
-            Blocked(BlockReason.INVALID_REQUEST, "request is not UTF-8 text"),
+            Blocked(
+                BlockReason.INVALID_REQUEST,
+                "request is not UTF-8 text; write the request file as UTF-8 and pass it again",
+            ),
             NOT_STARTED,
         )
     except OSError as exc:
         code, result = _blocked_result(
             None,
-            Blocked(BlockReason.INVALID_REQUEST, f"request could not be read: {exc}"),
+            Blocked(
+                BlockReason.INVALID_REQUEST,
+                f"request could not be read: {exc}; confirm stdin is open and readable, then repeat the request",
+            ),
             NOT_STARTED,
         )
     else:
-        code, result = execute(request_text, cwd=pathlib.Path(), runner=runner)
+        code, result = execute(
+            request_text, cwd=pathlib.Path(), runner=runner, writer=writer
+        )
     code, text = _serialized(code, result)
     sink.write(text)
     sink.write("\n")

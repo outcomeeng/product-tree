@@ -3,22 +3,31 @@ name: commit-changes
 description: >-
   ALWAYS invoke this skill when committing changes or when user says "commit".
   NEVER run git commit without this skill.
-allowed-tools: Read, Write, Glob, Grep, Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git branch:*), Bash(git rev-parse:*), Bash(git add:*), Bash(git commit:*)
+allowed-tools: Read, Write, Glob, Grep, Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git rev-parse:*), Bash(git add:*), Bash(git commit:*)
 ---
 
 <objective>
-Atomic local commits with selectively staged concerns, Conventional Commits messages, preserved unrelated work, and an explicit verification state.
+One atomic local commit per concern. Each commit stages explicit paths, carries a Conventional Commits message, leaves unrelated work in place, and records a verification state.
 </objective>
+
+<inputs>
+
+| Input               | Values                                                 | Default when absent |
+| ------------------- | ------------------------------------------------------ | ------------------- |
+| Verification state  | `passing`, `failing`, or `not-run`                     | `not-run`           |
+| Work item reference | A reference string such as a node path or issue number | No `Refs:` footer   |
+
+The verification state describes the latest focused deterministic result for the committed paths; this skill reports it and never runs verification itself.
+
+</inputs>
 
 <success_criteria>
 
-A successful commit is observable when:
+A commit is sound when:
 
 - `git commit` exits zero and the full `HEAD` commit ID differs from its pre-commit value.
-- The committed concern contains only the explicitly staged paths and leaves unrelated tracked, untracked, and staged work untouched.
 - `git diff --cached --name-only` is empty for the committed concern after the commit.
-- The commit message follows Conventional Commits with one type-and-scope concern and an imperative subject.
-- The result reports the full commit ID, committed paths, remaining paths, and verification state: `passing`, `failing`, or `not-run`.
+- The result reports the full commit ID, committed paths, remaining paths, and verification state.
 - Pre-commit hooks ran normally; a hook rejection returns the exact failure and creates no successful-commit claim.
 
 </success_criteria>
@@ -31,8 +40,6 @@ This skill does NOT:
 - Create pull requests
 - Modify git configuration
 - Bypass pre-commit hooks
-
-Changes may remain uncommitted until another agent session or human is expected or asked to read them. When repository writes are authorized, commit the exact current version before that reading. After any further change, commit the new version before another agent session or human reads it. Without repository-write authorization, defer the reading. Record verification state as `passing`, `failing`, or `not-run`; green verification governs gate eligibility rather than commit permission.
 
 </context>
 
@@ -54,21 +61,19 @@ After loading this skill, check whether `spx/local/commit-changes.md` exists (pa
 
 </context_gathering>
 
-<verification_checkpoint_context>
+<checkpoint_rules>
 
-This skill creates either a local checkpoint before a verification gate or a publication-ready commit after one:
-
-1. **Commit before another session reads** — When repository writes are authorized, commit the exact current version before another agent session or human is expected or asked to read it. Without that authorization, defer the reading. The commit may record deterministic verification as passing, failing, or not run; approval and green verification govern gate dispatch, publication, and merge readiness.
-2. **New checkpoint after repair** — When a gate rejects the subject, fix the defect class, rerun deterministic verification, and create a new commit. Do not amend the audited checkpoint while its run remains prior context.
+1. **Commit before another session reads** — When repository writes are authorized, commit the exact current version before another agent session or human is expected or asked to read it, and commit again after any further change before the next such reading. Without that authorization, defer the reading.
+2. **New commit after repair** — After repairing a defect in a commit that others have read or reviewed, create a new commit. Do not amend that commit.
 3. **Scope to work item** — Stage only files from the work item:
    - Implementation files
    - Co-located tests (in `spx/.../tests/`)
-4. **Include work item reference** — Add a `Refs:` footer using the node path format from the verification context (e.g. `Refs: spx/55-example.domain/21-bar.capability`)
-5. **Record verification state** — Read the latest focused deterministic result from workflow state as `passing`, `failing`, or `not-run`. A failing or not-run checkpoint is available for base sync, recovery, and collaboration while remaining ineligible for verification-readiness gates.
+4. **Include work item reference** — When the work item reference input is present, add a `Refs:` footer carrying it verbatim (e.g. `Refs: spx/55-example.domain/21-bar.capability`). When absent, add no footer.
+5. **Record verification state** — Report the verification state input. A `failing` or `not-run` state never blocks the commit.
 
-Resolve the specific file list, work item context, and checkpoint purpose from the invocation inputs and repository state.
+Resolve the specific file list from the invocation inputs and repository state.
 
-</verification_checkpoint_context>
+</checkpoint_rules>
 
 <concern_separation>
 
@@ -103,12 +108,12 @@ When splitting, commit in dependency order:
 
 ```text
 Changed files:
-  methodology/skills/skill-structure.md   → spec(spec-tree)
-  plugins/spec-tree/**                     → feat(spec-tree)
+  methodology/skills/skill-structure.md   → spec(product-tree)
+  plugins/product-tree/**                     → feat(product-tree)
 
 → Two commits:
-  1. spec(spec-tree): define methodology
-  2. feat(spec-tree): add plugin implementation
+  1. spec(product-tree): define methodology
+  2. feat(product-tree): add plugin implementation
 ```
 
 **Never ask the user whether to split.** Apply the classification procedure. If the result is multiple groups, commit them separately. Separation of concerns is not a preference — it is a requirement.
@@ -119,51 +124,24 @@ Changed files:
 
 **Step 0: Record Product-Specific Validation State**
 
-Before staging any files, check CLAUDE.md for product-specific validation commands and record the latest applicable result as `passing`, `failing`, or `not-run`. This skill is git-only and never runs those commands itself. Continue to the commit in every state; include the required command and current state in the result for the next gate.
-
-```bash
-# CLAUDE.md may require commands like:
-just check        # Justfile task runner
-just validate
-pnpm run check    # pnpm scripts
-pnpm run validate
-npm run check     # npm scripts
-make check        # Makefile targets
-make lint
-```
+Before staging any files, check CLAUDE.md for product-specific validation commands. Take the verification state from the input, or `not-run` when absent. This skill is git-only and never runs those commands itself. Continue to the commit in every state; include the product command and the state in the result.
 
 **Step 1: Selective Staging**
 
-```bash
-# ALWAYS stage specific files
-git add path/to/file1.ts path/to/file2.ts
-```
+ALWAYS stage explicit paths with `git add`; never `git add .` or a wildcard.
 
 **Rules:**
 
 - One logical change per commit
 - Review each `??` untracked file consciously
 - Keep unrelated experimental work out of the concern; an intentionally incomplete checkpoint is allowed when its staged paths form one coherent concern
-- Use explicit paths, not wildcards
 
 **Step 2: Diff Review**
 
-```bash
-git diff --cached           # Review actual changes
-git diff --cached --name-only  # Verify file list
-```
-
-**Checklist:**
-
-- [ ] File count matches scope of change
-- [ ] No surprise files included
-- [ ] All changes related to single purpose
-- [ ] No debug code (console.log, print statements, temp comments)
+Review `git diff --cached` and verify `git diff --cached --name-only` against the concern's file list.
 
 **Step 3: Atomic Commit Verification**
 
-- [ ] Single purpose - does exactly one thing
-- [ ] Independent - can be reverted without breaking other features
 - [ ] Complete for its stated checkpoint — includes every path needed to preserve that concern, even when verification still fails
 
 **Split or inspect before committing:**
@@ -194,104 +172,17 @@ A commit message is a payload: it spans lines and carries code spans, quotes, or
 
 <message_format>
 
-```text
-<type>[(scope)]: <description>
-
-[optional body]
-
-[optional footer(s)]
-```
-
-**Subject Line (Required)**
-
-- **Type**: Required (see commit_types section)
-- **Scope**: Optional, component/module name
-- **Description**: Imperative mood, 50 chars max, no period
-
-```text
-feat(auth): add OAuth2 token refresh
-fix: handle empty response from API
-refactor(db): extract query builder module
-```
-
-**Body (Optional)**
-
-- Wrap at 72 characters
-- Explain WHAT and WHY, not HOW
-- Blank line between subject and body
-
-**Footer (Optional)**
-
-- `BREAKING CHANGE: description` - major version bump
-- `Refs: #123` or `Closes #456` - issue references
-- Work item refs: `Refs: feature-32/story-27`
+Subject line: `<type>[(scope)]: <description>` in imperative mood, 50 characters at most, no period. A body, when present, explains WHAT and WHY, not HOW.
 
 </message_format>
 
 <commit_types>
 
-**Standard Types**
+Use the Conventional Commits types, plus `spec` for specification-only changes, and any custom type the product's CLAUDE.md or commit-standards.md defines.
 
-| Type         | Purpose                               | SemVer |
-| ------------ | ------------------------------------- | ------ |
-| **spec**     | Specification only                    | PATCH  |
-| **test**     | Add/modify tests                      | PATCH  |
-| **feat**     | Implementation of new functionality   | MINOR  |
-| **refactor** | Code restructure (no behavior change) | PATCH  |
-| **fix**      | Bug fix                               | PATCH  |
-| **docs**     | Documentation only                    | PATCH  |
-| **style**    | Formatting (no logic change)          | PATCH  |
-| **perf**     | Performance improvement               | PATCH  |
-| **ci**       | CI/CD changes                         | PATCH  |
-| **build**    | Build system, dependencies            | PATCH  |
-| **revert**   | Revert previous commit                | varies |
-
-**Domain-Specific Types**
-
-Projects may define custom types:
-
-| Type         | Domain           | Purpose                        |
-| ------------ | ---------------- | ------------------------------ |
-| **draft**    | Writing projects | New or revised content         |
-| **research** | Academic/books   | Research notes                 |
-| **meta**     | Process docs     | Process/workflow documentation |
-
-Check product's CLAUDE.md or commit-standards.md for custom types.
-
-**IMPORTANT:** NEVER USE `chore:`. Everything has purpose; use specific type instead
+**NEVER USE `chore:`.** Everything has a purpose; use the specific type instead.
 
 </commit_types>
-
-<breaking_changes>
-
-Mark breaking changes with:
-
-1. **Exclamation suffix**: "feat!: remove deprecated API"
-2. **Footer**:
-
-   ```text
-   feat: change authentication flow
-
-   BREAKING CHANGE: JWT tokens now expire in 1 hour instead of 24
-   ```
-
-</breaking_changes>
-
-<scope_guidelines>
-
-**Use Scope When:**
-
-- Component-specific: `feat(auth): add 2FA support`
-- Module changes: `fix(api): handle rate limiting`
-- Clear subsystem: `test(db): add connection pool tests`
-
-**Omit Scope When:**
-
-- Single-file change: `fix: correct typo in error message`
-- Cross-cutting: `refactor: consolidate error handling`
-- Obvious context: `docs: update installation guide`
-
-</scope_guidelines>
 
 <description_principles>
 
@@ -396,53 +287,23 @@ test(auth): add auth tests
 
 </description_principles>
 
-<critical_rules>
-
-1. **NO ATTRIBUTION** - Never include author names in commit messages
-2. **IMPERATIVE MOOD** - "add feature" not "added feature" or "adds feature"
-3. **NO PERIOD** - Subject line doesn't end with punctuation
-4. **SELECTIVE STAGING** - Never use `git add .`
-5. **ATOMIC COMMITS** - One logical change per commit
-
-</critical_rules>
-
-<commands_reference>
-
-```bash
-# Check what will be committed
-git status
-git diff --cached
-git diff --cached --name-only
-
-# Stage selectively
-git add path/to/specific/file.ts
-
-# Commit with the message file written in the scratch directory
-git commit -F <message-file>
-
-# View recent commits for style reference
-git log --oneline -10
-```
-
-</commands_reference>
-
 <failure_modes>
 
-**Failure 1: A failing check stranded a base sync.**
+**Failure 1: A failing check stranded a dirty tree.**
 
-What happened: Claude refused to commit session-owned changes because deterministic verification was red, so `/sync-base` could neither clear the dirty tree nor rebase the work.
+What happened: Claude refused to commit session-owned changes because deterministic verification was red, so the dirty tree could be neither cleared nor rebased.
 
-Why it failed: Local checkpoint creation was incorrectly treated as publication authorization.
+Why it failed: A red verification state was treated as a reason to withhold a local commit.
 
-How to avoid: Record `Verification: failing`, create the atomic checkpoint, and leave gate dispatch and publication blocked until the tree is repaired and re-verified.
+How to avoid: Record `Verification: failing`, create the atomic checkpoint, and report the failing state in the result.
 
 **Failure 2: Missing verification blocked a recovery checkpoint.**
 
 What happened: Claude required a fresh validation run before preserving work even though the immediate need was a local checkpoint for recovery or context loading.
 
-Why it failed: An unrun gate predicate was used as commit authority instead of lifecycle evidence.
+Why it failed: An unrun verification was used as commit authority instead of a recorded state.
 
-How to avoid: Record `Verification: not-run`, create the checkpoint, and include the product command required before any readiness gate.
+How to avoid: Record `Verification: not-run`, create the checkpoint, and include the product verification command in the result.
 
 **Failure 3: A hook rejection was treated as permission to bypass hooks.**
 

@@ -1,19 +1,19 @@
-"""Deterministic generation and validation of a product's root Spec Tree instruction surface.
+"""Deterministic generation and validation of a product's root Product Tree instruction surface.
 
 One repository is worked by both Claude Code and Codex at once, and each agent harness retains
 its root instruction file across compaction: ``CLAUDE.md`` for Claude Code and ``AGENTS.md`` for
-Codex. The Spec Tree instructions are therefore a managed surface in those root files, not
+Codex. The Product Tree instructions are therefore a managed surface in those root files, not
 generated files under ``spx/``. Each root file is three content kinds:
 
 - A generated **router block**, always first, delimited by a single opening marker
-  ``<!-- SPEC-TREE v{version} langs:{list} -->`` and a closing ``<!-- /SPEC-TREE -->``. Both
+  ``<!-- PRODUCT-TREE v{version} langs:{list} -->`` and a closing ``<!-- /PRODUCT-TREE -->``. Both
   router blocks render from one canonical template: the body is shared, and the spans that
   differ by agent harness are authored once as ``<!-- harness:NAME -->`` blocks rendered only
   into that harness's block, mirroring the ``<!-- lang:NAME -->`` language blocks. The router
   carries the product-neutral routing and an instruction to read the whole file, so a product's
-  own commands are content the agent reads, not data the router resolves.
-- **`shared` regions**, delimited by ``<!-- SPEC-TREE:shared {name} -->`` and
-  ``<!-- /SPEC-TREE:shared {name} -->``, present in both root files under the same name and kept
+  own commands are content read from the file, not data the router resolves.
+- **`shared` regions**, delimited by ``<!-- PRODUCT-TREE:shared {name} -->`` and
+  ``<!-- /PRODUCT-TREE:shared {name} -->``, present in both root files under the same name and kept
   byte-identical. A diverged region is reconciled by whole-side replacement: the more-recently
   committed file's body is written whole into the other. The reconcile never merges the two
   bodies, so it stays a total function reducible to a hook.
@@ -28,7 +28,8 @@ extensions, replaces symlinked root instruction files with regular files, remove
 root files.
 
 Tested with: a stale router below the installed version; a router whose recorded languages differ
-from the detected set; a retired marker block and a markerless generated body; an absent surface;
+from the detected set; a retired marker block, a router block under the superseded ``SPEC-TREE``
+marker, a shared region fenced under the superseded namespace, and a markerless generated body; an absent surface;
 a surface already current; the initial topologies (one file present, a symlinked file, a
 delegating file, mutual delegation, two identical files, two near-identical files above and below
 the 80% span threshold, two independent files); delegation candidacy on both sides of each fact it
@@ -75,7 +76,7 @@ MISSING_TEMPLATE_VERSION_ERROR = "error: template has no template_version"
 DUPLICATE_FLAG_ERROR_PREFIX = "error: duplicate flag: "
 TEMPLATE_SOURCE_KEY = "template_source"
 LANGUAGES_KEY = "languages"
-DEFAULT_TEMPLATE_SOURCE = "spec-tree"
+DEFAULT_TEMPLATE_SOURCE = "product-tree"
 READ_ENTIRE_FILE_DIRECTIVE = "**Read this entire file before acting.**"
 CLI_OPTION_NAMES = (
     "--template",
@@ -100,8 +101,8 @@ UNRESOLVED_BUILD_TEMPLATE_TOKENS = (
 # reads — the dotted template version and the recorded enabled-language list — inline, so no
 # separate metadata comment lines are written. The template source is always the methodology's
 # own, so it is not recorded.
-ROUTER_MARKER_PREFIX = "<!-- SPEC-TREE v"
-ROUTER_BLOCK_END = "<!-- /SPEC-TREE -->"
+ROUTER_MARKER_PREFIX = "<!-- PRODUCT-TREE v"
+ROUTER_BLOCK_END = "<!-- /PRODUCT-TREE -->"
 ROUTER_LANGS_KEY = "langs:"
 ROUTER_BODY_SEPARATOR = "\n\n"
 # The conditional marker gating a section that introduces per-language content but carries no
@@ -114,6 +115,16 @@ LANGUAGE_PRESENCE_NAME = "present"
 # may quote it in prose, and an unanchored match would replace from that quote through the real
 # closing fence and corrupt the document.
 _ROUTER_MARKER_RE = re.compile(
+    r"^<!--\s*PRODUCT-TREE\s+v(?P<version>\S+)\s+langs:(?P<langs>\S*)\s*-->\s*$",
+    re.MULTILINE,
+)
+# The router marker of the superseded ``SPEC-TREE`` naming. A consumer's root file written before
+# the rename carries its router block under this marker; the block is located and replaced in
+# place once, so the upgrade rewrites the marker to the current naming and leaves no second
+# router behind. Matched on a standalone fence line for the same reason as the current marker.
+LEGACY_ROUTER_MARKER_PREFIX = "<!-- SPEC-TREE v"
+LEGACY_ROUTER_BLOCK_END = "<!-- /SPEC-TREE -->"
+_LEGACY_ROUTER_MARKER_RE = re.compile(
     r"^<!--\s*SPEC-TREE\s+v(?P<version>\S+)\s+langs:(?P<langs>\S*)\s*-->\s*$",
     re.MULTILINE,
 )
@@ -141,11 +152,20 @@ MANAGED_LANGUAGES_PREFIX = "<!-- spec-tree-languages:"
 
 # The `shared` region marker namespace. A shared region is present in both root files under the
 # same name with byte-identical bodies; the reconcile keeps them identical by whole-side
-# replacement. A `<!-- SPEC-TREE:shared {name} -->` fence on its own line opens a region; a quote
+# replacement. A `<!-- PRODUCT-TREE:shared {name} -->` fence on its own line opens a region; a quote
 # of the marker inside prose does not, because matching is anchored to a standalone fence line.
-SHARED_MARKER_NAME = "SPEC-TREE:shared"
+SHARED_MARKER_NAME = "PRODUCT-TREE:shared"
 _SHARED_OPEN_RE = re.compile(
-    r"^<!--\s*SPEC-TREE:shared\s+(?P<name>\S+)\s*-->\s*$",
+    r"^<!--\s*PRODUCT-TREE:shared\s+(?P<name>\S+)\s*-->\s*$",
+    re.MULTILINE,
+)
+# A shared-region fence of the superseded ``SPEC-TREE:shared`` namespace. The write rewrites each
+# such fence standing alone on its line to the current namespace and keeps the region body, and
+# the status check reports a file carrying one as stale, so the regions keep reconciling after
+# the rename. The trailing match stops at the line end so no newline is consumed.
+LEGACY_SHARED_MARKER_NAME = "SPEC-TREE:shared"
+_LEGACY_SHARED_FENCE_RE = re.compile(
+    r"^<!--[ \t]*(?P<slash>/?)SPEC-TREE:shared[ \t]+(?P<name>\S+)[ \t]*-->[ \t]*$",
     re.MULTILINE,
 )
 # The default region name the bootstrap pass assigns to its single wrapped span.
@@ -165,8 +185,8 @@ DELEGATION_STUB_MAX_CHARACTERS = 500
 AGENT_TOKENS_PATH = pathlib.Path(__file__).with_name("agent-tokens.json")
 AGENT_TOKENS_REQUIRED_KEYS = ("CLAUDE", "CODEX")
 AGENT_TOKENS_REINSTALL_ADVICE = (
-    "the file ships beside this script in the spec-tree plugin; "
-    "reinstall or update the spec-tree plugin to restore it"
+    "the file ships beside this script in the product-tree plugin; "
+    "reinstall or update the product-tree plugin to restore it"
 )
 AGENT_TOKENS_ERROR_PREFIX = "error: agent tokens file"
 AGENT_TOKENS_NOT_FOUND = "not found: "
@@ -244,9 +264,9 @@ AGENT_HARNESS_INSTRUCTION_FILENAMES = {
 OBSOLETE_SPX_INSTRUCTION_FILENAMES = ("CLAUDE.md", "AGENTS.md")
 OBSOLETE_SPX_DIR_NAME = "spx"
 RETIRED_GENERATED_INSTRUCTION_HEADINGS = (
-    "# Spec Tree Instructions",
-    "# Spec Tree Guide",
-    "# spx/ Directory Guide (Spec Tree)",
+    "# Product Tree Instructions",
+    "# Product Tree Guide",
+    "# spx/ Directory Guide (Product Tree)",
 )
 
 
@@ -371,7 +391,7 @@ def _frontmatter_value(frontmatter: list[str], key: str) -> str | None:
 def router_marker(version: str, languages: tuple[str, ...]) -> str:
     """Build the router block's opening marker from the version and enabled languages.
 
-    The single source of the ``<!-- SPEC-TREE v{version} langs:{list} -->`` marker format, so a
+    The single source of the ``<!-- PRODUCT-TREE v{version} langs:{list} -->`` marker format, so a
     consumer or test references it here rather than copying the literal.
     """
     return (
@@ -382,6 +402,30 @@ def router_marker(version: str, languages: tuple[str, ...]) -> str:
 def _router_marker_match(text: str) -> re.Match[str] | None:
     """Return the router block's opening-marker match, or None."""
     return _ROUTER_MARKER_RE.search(text)
+
+
+def _legacy_router_marker_match(text: str) -> re.Match[str] | None:
+    """Return the superseded ``SPEC-TREE`` router block's opening-marker match, or None."""
+    return _LEGACY_ROUTER_MARKER_RE.search(text)
+
+
+def _legacy_router_block_bounds(text: str) -> tuple[int, int] | None:
+    """Return the superseded ``SPEC-TREE`` router block's start and end offsets when present.
+
+    The same standalone-line rule as :func:`router_block_bounds` bounds the block, so an inline
+    quote of the superseded closing marker is never taken for the real fence.
+    """
+    match = _legacy_router_marker_match(text)
+    if match is None:
+        return None
+    start = match.start()
+    end_marker_start = _find_fence_line(text, LEGACY_ROUTER_BLOCK_END, match.end())
+    if end_marker_start == -1:
+        return None
+    end = end_marker_start + len(LEGACY_ROUTER_BLOCK_END)
+    if text[end : end + 1] == "\n":
+        end += 1
+    return start, end
 
 
 def _legacy_block_bounds(text: str) -> tuple[int, int] | None:
@@ -409,7 +453,7 @@ def router_block_bounds(text: str) -> tuple[int, int] | None:
     """Return the current router block's start and end offsets when present.
 
     The closing marker is matched only where it stands alone on its own line, matching the
-    line-anchored opening marker: a `<!-- /SPEC-TREE -->` quoted inline in the router body or the
+    line-anchored opening marker: a `<!-- /PRODUCT-TREE -->` quoted inline in the router body or the
     product prose after it is never taken for the real closing fence.
     """
     match = _router_marker_match(text)
@@ -428,10 +472,15 @@ def router_block_bounds(text: str) -> tuple[int, int] | None:
 def _managed_block_bounds(text: str) -> tuple[int, int] | None:
     """Return the managed router block's start and end offsets when present.
 
-    The current compressed marker is tried first, then each retired marker pair, so an existing
-    block authored under a superseded naming is replaced in place on upgrade.
+    The current compressed marker is tried first, then the superseded ``SPEC-TREE`` router
+    marker, then each retired marker pair, so an existing block authored under a superseded
+    naming is replaced in place on upgrade.
     """
-    return router_block_bounds(text) or _legacy_block_bounds(text)
+    return (
+        router_block_bounds(text)
+        or _legacy_router_block_bounds(text)
+        or _legacy_block_bounds(text)
+    )
 
 
 def _managed_block_text(text: str) -> str | None:
@@ -500,7 +549,7 @@ def parse_template_version(text: str) -> str | None:
 
 def parse_instruction_version(text: str) -> str | None:
     """Return a managed block's ``template_version``, from the router marker or legacy metadata."""
-    match = _router_marker_match(text)
+    match = _router_marker_match(text) or _legacy_router_marker_match(text)
     if match is not None:
         return match.group("version")
     return _managed_metadata_value(text, MANAGED_TEMPLATE_VERSION_PREFIX)
@@ -517,7 +566,7 @@ def parse_languages(text: str) -> tuple[str, ...]:
 
 def parse_instruction_languages(text: str) -> tuple[str, ...]:
     """Return a managed block's language list, from the router marker or legacy metadata."""
-    match = _router_marker_match(text)
+    match = _router_marker_match(text) or _legacy_router_marker_match(text)
     if match is not None:
         return _parse_languages(match.group("langs"))
     return _parse_languages(_managed_metadata_value(text, MANAGED_LANGUAGES_PREFIX))
@@ -705,6 +754,20 @@ def shared_close_marker(name: str) -> str:
     return f"<!-- /{SHARED_MARKER_NAME} {name} -->"
 
 
+def migrate_legacy_shared_fences(text: str) -> str:
+    """Return ``text`` with each standalone superseded shared fence rewritten to the current namespace.
+
+    Only a fence on its own line is rewritten; a quote of the superseded marker inside prose is
+    left as written, matching the standalone-line rule every fence follows.
+    """
+    return _LEGACY_SHARED_FENCE_RE.sub(
+        lambda match: (
+            f"<!-- {match.group('slash')}{SHARED_MARKER_NAME} {match.group('name')} -->"
+        ),
+        text,
+    )
+
+
 def _find_fence_line(text: str, marker: str, start: int = 0) -> int:
     """Return the offset of ``marker`` where it stands alone on its own line, or -1.
 
@@ -726,8 +789,8 @@ def _find_fence_line(text: str, marker: str, start: int = 0) -> int:
 def parse_shared_regions(text: str) -> dict[str, str]:
     """Return each shared region's body keyed by name.
 
-    Only a ``<!-- SPEC-TREE:shared {name} -->`` open fence standing alone on its line, closed by
-    the matching ``<!-- /SPEC-TREE:shared {name} -->`` fence, is a region; an open fence with no
+    Only a ``<!-- PRODUCT-TREE:shared {name} -->`` open fence standing alone on its line, closed by
+    the matching ``<!-- /PRODUCT-TREE:shared {name} -->`` fence, is a region; an open fence with no
     matching close is skipped rather than treated as an open-ended region — a malformed fence is
     an ambiguous case the update skill reconciles, not one the generator repairs.
     """
@@ -872,8 +935,8 @@ def _longest_identical_line_span(text_a: str, text_b: str) -> tuple[int, int, in
     line boundaries in *both* texts so a wrap never splits a line: a ``difflib`` match is a
     byte-level common substring that can begin or end mid-line — independently in each file, since
     one file may carry a harness-specific prefix on the shared line — and wrapping there would
-    break a word across the shared-region boundary and alter the independent content the model
-    preserves. Every matching block is snapped and the largest post-snap span wins, not just the
+    break a word across the shared-region boundary and alter the independent content, which
+    stays verbatim. Every matching block is snapped and the largest post-snap span wins, not just the
     single byte-longest match, which can be a very long near-duplicate line that snaps away to
     nothing while a shorter but whole-line-aligned block elsewhere is the real biggest shared span.
     An empty span (no whole line in common) returns all zeros.
@@ -1061,7 +1124,7 @@ def _strip_managed_block(text: str) -> str:
 def prepend_router_block(block: str, body: str) -> str:
     """Return a document whose router block is first, followed by the product content.
 
-    The router is always the first content of the file, so the reading agent reaches its
+    The router is always the first content of the file, so a reader reaches its
     read-the-whole-file instruction before anything else. Exactly one trailing newline.
     """
     router = block.strip("\n")
@@ -1085,10 +1148,14 @@ def _is_markerless_generated_instructions(document: str) -> bool:
 
 
 def _product_owned_root_document(document: str) -> str:
-    """Return product-owned root instruction prose, excluding retired generated bodies."""
+    """Return product-owned root instruction prose, excluding retired generated bodies.
+
+    A shared fence under the superseded namespace is rewritten to the current one here, so the
+    composed document carries every region in the namespace the reconcile reads.
+    """
     if _is_markerless_generated_instructions(document):
         return ""
-    return document
+    return migrate_legacy_shared_fences(document)
 
 
 def build_root_instruction_documents(
@@ -1288,13 +1355,17 @@ def instruction_status(
         return InstructionStatus.STALE
     bounds = router_block_bounds(text)
     if bounds is None or bounds[0] != 0:
-        # The router block must be the first content of the file so a reading agent reaches its
+        # The router block must be the first content of the file so a reader reaches its
         # read-the-whole-file instruction before any product content; a router preceded by prose
         # is stale, and a re-render moves it back to the top.
         return InstructionStatus.STALE
     if malformed_shared_regions(text):
         # A shared open fence with no matching close is a malformed region — an ambiguous case for
         # the update skill, surfaced as stale rather than left silently in the instruction surface.
+        return InstructionStatus.STALE
+    if _LEGACY_SHARED_FENCE_RE.search(text):
+        # A shared fence under the superseded namespace is a region the reconcile no longer
+        # sees; a re-render rewrites the fence to the current namespace and keeps the body.
         return InstructionStatus.STALE
     version = parse_instruction_version(text)
     if version is None or is_stale(version, installed_version):
@@ -1661,7 +1732,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     parser = argparse.ArgumentParser(
-        description="Generate and validate the managed Spec Tree instruction surface in root CLAUDE.md and AGENTS.md."
+        description="Generate and validate the managed Product Tree instruction surface in root CLAUDE.md and AGENTS.md."
     )
     parser.add_argument(
         "--template", required=True, help="Path to the canonical template."

@@ -20,7 +20,7 @@ git merge-base HEAD origin/HEAD
 git diff --unified=0 <base> -- <artifact-path>
 ```
 
-The inspected artifacts are the spec's `[eval]` assertions, `eval.toml`, the prompt, the cases, `history.jsonl`, the prompt template, and the producer artifact or selected producer section. The enclosing unit is the assertion with its tag and link in the spec, the table or key in `eval.toml`, the case record in `cases.jsonl`, the history row in `history.jsonl`, and the section or declaration in the prompt, template, or producer. An artifact absent at the base is touched in full. A diff that cannot be resolved makes every inspected artifact touched, and the verdict names the failed command.
+The inspected artifacts are the spec's Evaluate Assertions, `eval.toml`, the prompt, the cases, `history.jsonl`, the prompt template, and the producer artifact or selected producer section. The enclosing unit is the Evaluate subsection in the spec — its heading with the slug link, its sentence, and its case table — the table or key in `eval.toml`, the case record in `cases.jsonl`, the history row in `history.jsonl`, and the section or declaration in the prompt, template, or producer. An artifact absent at the base is touched in full. A diff that cannot be resolved makes every inspected artifact touched, and the verdict names the failed command.
 
 Invalidated text is:
 
@@ -52,6 +52,6 @@ A finding keeps the severity and disposition recorded for its key in the governi
 
 <filed_finding>
 
-A `FILED` finding carries the six canonical fields plus `key`, `baseRefEvidence`, the `<base>..<head>` diff range showing every location lies outside the change, and `issuesEntry`, an object whose `path` is the `ISSUES.md` of the nearest node that governs the audited artifact, found by the Spec Tree foundation's governing-node search for product content, or the product root's `spx/ISSUES.md` when no node governs it, and whose `heading` is the heading of the entry that records the finding. The finding sits in the row of the gate it concerns without failing that row.
+A `FILED` finding carries the six canonical fields plus `key`, `baseRefEvidence`, the `<base>..<head>` diff range showing every location lies outside the change, and `issuesEntry`, an object whose `path` is the `ISSUES.md` of the nearest node that governs the audited artifact, found by the Product Tree foundation's governing-node search for product content, or the product root's `spx/ISSUES.md` when no node governs it, and whose `heading` is the heading of the entry that records the finding. The finding sits in the row of the gate it concerns without failing that row.
 
 </filed_finding>

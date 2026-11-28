@@ -1,4 +1,4 @@
-"""Canonical git-derived changeset primitives shipped with the spec-tree plugin.
+"""Canonical git-derived changeset primitives shipped with the product-tree plugin.
 
 Single home for the deterministic git derivation every scope consumer
 shares: branch identity, the on-disk addressing slug, base-ref resolution,
@@ -155,6 +155,9 @@ def resolve_committed_scope(
     """Resolve HEAD, a branch, or an explicit three-dot range against a fetched base.
 
     Preserve explicit endpoints. A single ref uses the configured remote base.
+    The head resolves to a full commit id before any fetch, and every later
+    read uses that id, so a fetch that rewrites ``FETCH_HEAD`` or a
+    remote-tracking ref moves no head.
     A remote-tracking base is fetched first, which updates that ref and never
     the working tree, and a head behind the fetched tip is refused. The base
     identity is the fetched tip, not the merge-base commit; the changed paths
@@ -171,17 +174,24 @@ def resolve_committed_scope(
         else:
             base_ref = remote_tracking_ref(detect_base_ref(repo, runner=runner))
             head_ref = selector
-        require_current_base(base_ref, head_ref, repo=repo, runner=runner)
+        head_oid = commit_oid(head_ref, repo=repo, runner=runner)
+        require_current_base(base_ref, head_oid, repo=repo, runner=runner)
         return {
             ScopeField.BASE: commit_oid(base_ref, repo=repo, runner=runner),
-            ScopeField.HEAD: commit_oid(head_ref, repo=repo, runner=runner),
+            ScopeField.HEAD: head_oid,
             ScopeField.CHANGED_PATHS: expand_diff_range(
-                f"{base_ref}{RANGE_SEPARATOR}{head_ref}", repo=repo, runner=runner
+                f"{base_ref}{RANGE_SEPARATOR}{head_oid}", repo=repo, runner=runner
             ),
         }
     except subprocess.CalledProcessError as exc:
+        reason = (exc.stderr or "").strip() or (
+            f"command {' '.join(map(str, exc.cmd))!r} exited {exc.returncode} "
+            "with no output; check that each ref in the selector names a "
+            "commit with 'git rev-parse --verify <ref>' and that "
+            "'git fetch origin' succeeds"
+        )
         raise ScopeResolutionError(
-            f"git could not resolve {selector}: {(exc.stderr or '').strip()}"
+            f"git could not resolve {selector}: {reason}"
         ) from exc
     except BaseRefNotConfiguredError as exc:
         raise ScopeResolutionError(str(exc)) from exc
@@ -214,6 +224,7 @@ def require_current_base(
     """
     if not base_ref.startswith(ORIGIN_REF_PREFIX):
         return
+    head_oid = commit_oid(head_ref, repo=repo, runner=runner)
     bare_base = base_ref[len(ORIGIN_REF_PREFIX) :]
     if bare_base == HEAD_REF:
         bare_base = detect_base_ref(repo, runner=runner)
@@ -233,7 +244,7 @@ def require_current_base(
     )
     tip = commit_oid(base_ref, repo=repo, runner=runner)
     merge_base = runner(
-        ["git", "merge-base", tip, head_ref],
+        ["git", "merge-base", tip, head_oid],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -360,11 +371,23 @@ def detect_base_ref(
         check=False,
     )
     if result.returncode != 0:
-        raise BaseRefNotConfiguredError(f"{ORIGIN_HEAD_REF} unset at {repo}")
+        raise BaseRefNotConfiguredError(
+            (
+                f"{ORIGIN_HEAD_REF} unset at {repo}; set it with "
+                f"'git -C {repo} remote set-head origin --auto' or "
+                f"'git -C {repo} remote set-head origin <branch>'"
+            )
+        )
     line = result.stdout.strip()
     if line.startswith(ORIGIN_HEAD_REF_PREFIX):
         return line[len(ORIGIN_HEAD_REF_PREFIX) :]
-    raise BaseRefNotConfiguredError(f"{ORIGIN_HEAD_REF} has unexpected shape: {line!r}")
+    raise BaseRefNotConfiguredError(
+        (
+            f"{ORIGIN_HEAD_REF} has unexpected shape {line!r} at {repo}; expected "
+            f"a value starting with {ORIGIN_HEAD_REF_PREFIX!r}; reset it with "
+            f"'git -C {repo} remote set-head origin --auto'"
+        )
+    )
 
 
 def detect_current_branch(
@@ -388,7 +411,13 @@ def detect_current_branch(
     )
     branch = result.stdout.strip()
     if branch == "HEAD":
-        raise DetachedHeadError(f"detached HEAD at {repo}")
+        raise DetachedHeadError(
+            (
+                f"detached HEAD at {repo}; check out a named branch with "
+                f"'git -C {repo} switch <branch>' or "
+                f"'git -C {repo} switch -c <new-branch>'"
+            )
+        )
     return branch
 
 

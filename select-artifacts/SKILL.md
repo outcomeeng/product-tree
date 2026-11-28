@@ -22,7 +22,7 @@ When one or more paths are supplied, select for them through this skill's own co
 python3 "${CLAUDE_SKILL_DIR}/scripts/select_artifacts.py" "<path>" ["<path>" ...]
 ```
 
-Pass each repository-relative path as one literal argument. The command reads the rendered `artifact-registry.json` beside the script and prints one JSON array with one record per path in the supplied order: `path`, and `artifacts` as the ordered selection of `{kind, role, plugin, audit, contract}` records. A path matching no registered artifact yields an empty `artifacts` list. A call with no path, and a registry file that is missing, not valid JSON, or lacks a `kinds` list, exit 2 with no selection. A registry failure prints `error: artifact selection failed`, the cause, and the repair on stderr — reinstall or update the spec-tree plugin so the rendered registry ships beside the script; report it as `blocked` with that line and never fabricate a selection.
+Pass each repository-relative path as one literal argument. The command reads the rendered `artifact-registry.json` beside the script and prints one JSON array with one record per path in the supplied order: `path`, and `artifacts` as the ordered selection of `{kind, role, plugin, audit, contract}` records. A path matching no registered artifact yields an empty `artifacts` list. A call with no path, and a registry file that is missing, not valid JSON, or lacks a `kinds` list, exit 2 with no selection. A registry failure prints `error: artifact selection failed`, the cause, and the repair on stderr — reinstall or update the product-tree plugin so the rendered registry ships beside the script; report it as `blocked` with that line and never fabricate a selection.
 
 </invocation>
 

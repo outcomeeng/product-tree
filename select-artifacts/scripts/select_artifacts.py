@@ -26,7 +26,7 @@ from pathlib import PurePosixPath
 ARTIFACT_REGISTRY_FILENAME = "artifact-registry.json"
 ERROR_PREFIX = "error: artifact selection failed"
 REPAIR_HINT = (
-    "reinstall or update the spec-tree plugin so the rendered registry ships "
+    "reinstall or update the product-tree plugin so the rendered registry ships "
     "beside this script"
 )
 EXIT_COMMAND_FAILURE = 2

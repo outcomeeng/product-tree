@@ -178,7 +178,7 @@
     },
     {
       "name": "decisions",
-      "plugin": "spec-tree",
+      "plugin": "product-tree",
       "artifacts": [
         {
           "role": "adr",
@@ -216,7 +216,7 @@
     },
     {
       "name": "specs",
-      "plugin": "spec-tree",
+      "plugin": "product-tree",
       "artifacts": [
         {
           "role": "spec",
@@ -302,7 +302,7 @@
     },
     {
       "name": "changes",
-      "plugin": "spec-tree",
+      "plugin": "product-tree",
       "artifacts": [
         {
           "role": "change",
@@ -311,7 +311,7 @@
               "md"
             ],
             "path_globs": [
-              "**/change-drafts/*.md"
+              "**/drafts/change/*.md"
             ],
             "filenames": []
           },

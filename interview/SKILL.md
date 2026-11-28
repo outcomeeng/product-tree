@@ -8,7 +8,7 @@ argument-hint: <file-path-or-requirement>
 ---
 
 <objective>
-A decision-ready requirements packet for the calling workflow: resolved choices, remaining open decisions, coverage state, and artifact constraints.
+A decision-ready requirements packet: resolved choices, remaining open decisions, coverage state, and artifact constraints.
 
 </objective>
 
@@ -25,7 +25,7 @@ Before asking ANY questions:
 
 Perform this research in the main conversation unless the active repository and runtime instructions explicitly authorize a bounded research subagent for interview pre-analysis. When that authorization exists, use only the authorized subagent shape for bounded read-only research. Read named files, skill files, skill references, the repository's CLAUDE.md instruction file, and user-provided files in the main conversation. Summarize findings as a structured brief and share it with the user before the first question.
 
-**Structure caveat — existing code informs content, not structure.** Pre-analysis reveals what the code *is* and how it is *filed* — packages, modules, directories, files. That is the implementation: the lowest layer. It informs vocabulary, constraints, and open decisions. It must never become the structure of the artifact about to be created. Do not let the code's module or file layout dictate spec-tree node boundaries or document sections. Separate "how the code is organized" from "what the product does for its consumers" — only the latter drives structure.
+**Structure caveat — existing code informs content, not structure.** Pre-analysis reveals what the code *is* and how it is *filed* — packages, modules, directories, files. That is the implementation: the lowest layer. It informs vocabulary, constraints, and open decisions. It must never become the structure of the artifact about to be created. Do not let the code's module or file layout dictate product-tree node boundaries or document sections. Separate "how the code is organized" from "what the product does for its consumers" — only the latter drives structure.
 
 When modifying an existing document, read it first. The coverage map starts from the document's existing sections — the interview focuses on deltas, not re-covering settled content.
 
@@ -45,7 +45,7 @@ When a question is warranted, its options obey:
 **Questioning Protocol**
 
 - **One question at a time** — never batch. Go deep before moving on.
-- **Inside an active interview, use AskUserQuestion** — structured choices (2-4 options per question), never open-ended. A workflow's use of AskUserQuestion for an operational choice does not by itself make the prompt an interview.
+- **Inside an active interview, use AskUserQuestion** — structured choices (2-4 options per question), never open-ended.
 - **No obvious questions** — never ask what can be inferred from input or codebase analysis
 - **Options must require judgment** — no "yes/no", no obviously-correct choices
 - **Describe trade-offs** — each option's description explains consequences, not just what it is
@@ -62,7 +62,7 @@ Coverage: Problem [done] | Users [done] | API Design [current] | Data Model [pen
 Coverage areas are dynamic:
 
 - **Generic defaults**: Problem, Users, Technical Approach, Risks, Constraints
-- **Calling skill overrides**: When a calling skill provides domain-specific areas, use those instead
+- **Supplied areas**: When the input supplies domain-specific areas, use those instead
 - **Refine as the interview proceeds**: Split broad areas (e.g., "Technical Approach" into "API Design" + "Data Model")
 - **Add discovered areas**: New concerns that emerge during conversation
 - **Mark [done]**: When an area is sufficiently explored
@@ -105,19 +105,16 @@ Resume: if state file exists, re-validate against current codebase state, flag s
 
 <intake>
 
-**When loaded by another skill**: Skip. The calling skill specifies coverage areas and domain context. Apply `<essential_principles>` directly.
-
-**When invoked directly** (`/interview`):
-
-If user provided input with `/interview <input>`:
+For `/interview <input>`:
 
 1. Analyze the input
 2. Infer what the user needs from the input and current state:
+   - Coverage areas and domain context supplied → use those areas in place of the generic defaults
    - Existing artifact provided → read it first, derive coverage from its sections, focus on gaps and deltas
    - Decision framing ("should we X or Y") → coverage centers on options, criteria, trade-offs
    - Problem framing ("why does X", "X is broken") → coverage builds a causal chain from symptoms to root cause
    - New idea with no artifact → generic coverage defaults (Problem, Users, Approach, Risks, Constraints)
-3. If the input maps to an existing spec-tree skill (`/bootstrap`, `/author`, `/decompose`, `/align`), suggest that skill instead — it will load `/interview` for methodology and bring its own domain knowledge
+3. If the input maps to an existing product-tree skill (`/bootstrap`, `/author`, `/decompose`, `/align`), suggest that skill instead — it brings its own domain knowledge and coverage areas
 
 If no input: ask "What would you like to interview about?"
 
@@ -131,16 +128,16 @@ If no input: ask "What would you like to interview about?"
 | ------------------------------------------- | -------------------------------------------------------- |
 | File path or requirement text               | Read `${CLAUDE_SKILL_DIR}/workflows/direct-interview.md` |
 | "resume" or references a previous interview | Check for `.interview-state.json`, resume if found       |
-| Input maps to a spec-tree skill             | Suggest that skill instead                               |
+| Input maps to a product-tree skill          | Suggest that skill instead                               |
 
 </routing>
 
 <workflows_index>
 All in `${CLAUDE_SKILL_DIR}/workflows/`:
 
-| Workflow            | Purpose                                                              |
-| ------------------- | -------------------------------------------------------------------- |
-| direct-interview.md | Generic interview for direct invocation (no domain-specific context) |
+| Workflow            | Purpose                                           |
+| ------------------- | ------------------------------------------------- |
+| direct-interview.md | Generic interview with the default coverage areas |
 
 </workflows_index>
 
@@ -150,51 +147,57 @@ All in `${CLAUDE_SKILL_DIR}/workflows/`:
 
 Claude asks 15+ questions all drilling into one area (e.g., "API Design") while ignoring other pending areas on the coverage map. The interview grows without making the coverage map advance. User gets frustrated; context window fills with narrow detail.
 
+Why it failed: each answer opened a more specific follow-up in the same area, and Claude chose the next question from the last answer instead of from the coverage map.
+
 How to avoid: Before each question, check the coverage map. If an area is at 3+ consecutive questions and still not marked [done], ask whether the question probes a real gap or just explores. Move to the next pending area when the current one has enough signal to draft the spec section — depth is for unclear cases, not comprehensive documentation.
 
 **Failure 2: Accepting vague answers without pushback**
 
 User responds with "we'll figure it out later" or "just make it work for the common case." Claude records the non-answer and moves on. The resulting spec has holes that surface during implementation.
 
-How to avoid: "We'll figure it out later" is pushback bait. Ask a concrete follow-up: "What's the common case? Describe one user who hits this." Force specificity. If the user does not know, record it as an open decision with a `([audit:{rule-slug}])` tag, not as a resolved assertion.
+Why it failed: Claude treated an answer as a resolution because the user gave one, without testing whether the answer decided anything.
+
+How to avoid: "We'll figure it out later" is pushback bait. Ask a concrete follow-up: "What's the common case? Describe one user who hits this." Force specificity. If the user does not know, record it as an open question, not as a resolved assertion.
 
 **Failure 3: Losing coverage state in long conversations**
 
 After 30+ turns, Claude loses track of which areas are [done] vs [pending]. Coverage map stops being displayed. Questions start repeating or missing obvious areas. Context compression eats the early interview.
 
+Why it failed: the coverage map lived only in earlier turns, and once Claude stopped restating it, compression removed the only record of which areas were done.
+
 How to avoid: Display the coverage map before EVERY question, not just the first one. The display is a forcing function — writing it out pulls the state back into active context. A turn that skips the display is the signal to stop and re-read the previous turns.
 
 **Failure 4: Generated spec doesn't trace back to interview**
 
-Spec is written from Claude's synthesis, not from the recorded Q&A. Assertions appear that were never discussed. The decisions log is empty or missing. User reviews the spec and asks "where did this come from?" — agent can't answer.
+Spec is written from Claude's synthesis, not from the recorded Q&A. Assertions appear that were never discussed. The decisions log is empty or missing. User reviews the spec and asks "where did this come from?" — Claude cannot answer.
+
+Why it failed: Claude wrote the spec from its own synthesis rather than from the recorded Q&A, so no assertion carried a link back to an answer.
 
 How to avoid: Every section of the generated spec must trace to a specific coverage area explored in the interview. Every assertion must map to something the user said. The decisions log is NOT optional — if there was any pushback, disagreement, or trade-off, it belongs in the log with the user's final answer.
 
 **Failure 5: Skipping pre-analysis to get to questions faster**
 
-Claude invokes `/interview`, reads the intake question, and immediately starts asking the user things. No codebase scan, no doc reading, no analysis brief. Every question the user answers could have been inferred from the codebase. User gets annoyed that Claude didn't do its homework.
+Claude loads this skill, reads the intake question, and immediately starts asking the user things. No codebase scan, no doc reading, no analysis brief. Every question the user answers could have been inferred from the codebase. User gets annoyed that Claude didn't do its homework.
 
-How to avoid: Pre-Analysis Protocol is non-negotiable. Complete the codebase, docs, and input research before the first question. Use an Explore agent only when the active repository and runtime instructions explicitly authorize that bounded research subagent; otherwise perform the same read-only research in the main conversation. Share the brief. The user should never have to supply something that exists in the codebase or docs.
+Why it failed: Claude treated the intake question as the start of the interview and the research as optional preparation.
+
+How to avoid: Complete the Pre-Analysis Protocol and share the structured brief before the first question. Treat the intake question as the end of preparation, never the start of the interview. Ask the user only what the codebase and product docs left unsettled.
 
 **Failure 6: Asking a question the evidence already settled**
 
 Claude framed a question — "should the parser tolerate trailing commas?" — whose answer the loaded spec and the existing parser already fixed. The operator answered the obvious, and the turn produced nothing the code did not already say. A variant: Claude reasoned to a clear recommendation, then asked anyway "to confirm", staging a decision it had already made.
 
-How to avoid: Decide-First Protocol. Reason the decision through first. Ask only when the answer is operator-owned and the evidence does not settle it. When one defensible answer remains, take it and state the call — do not ask to ratify it.
+Why it failed: Claude framed a question before reasoning the decision through, so it never checked whether the loaded evidence already fixed the answer, and treated asking as a substitute for deciding.
+
+How to avoid: Reason each decision to a recommendation under the Decide-First Protocol before composing a question. When the loaded evidence or a sensible default fixes the answer, state the call and proceed. Ask only when the decision is operator-owned and the evidence leaves a real fork.
 
 **Failure 7: Strawman options and false balance**
 
 Claude offered "use the existing validation harness" against "hand-roll a bespoke validator from scratch" — the second option a strawman no one would pick, dressed up to make the question look like a real choice. Or it split a single judgment into a fabricated 50/50 to appear neutral, when one option was plainly correct.
 
-How to avoid: every option is a materially distinct end-state a reasonable operator might actually choose. If only one option survives scrutiny, there is no question — decide and proceed. When a question is real, state the recommended option first and label it recommended; do not manufacture a counterweight to look balanced.
+Why it failed: Claude shaped the question to look neutral instead of reasoning to the option the evidence favored.
 
-**Failure 8: Treating every structured workflow prompt as an interview**
-
-Claude saw a workflow use AskUserQuestion for an operational choice and invoked `/interview`, turning a local workflow decision into requirements gathering.
-
-Why it failed: `/interview` governs requirements, scope, design, and draft-approval questions for artifacts. Structured tool choice alone is not a routing trigger.
-
-How to avoid: Invoke `/interview` only when the unresolved decision concerns artifact requirements, scope, design, or draft approval. For mechanical workflow choices, follow the governing workflow and use AskUserQuestion directly when that workflow requires it.
+How to avoid: Offer only options that are materially distinct end-states a reasonable operator might choose, with the recommended option first. When one option is plainly correct, state it as the decision instead of staging a choice.
 
 </failure_modes>
 

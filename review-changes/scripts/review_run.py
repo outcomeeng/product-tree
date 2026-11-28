@@ -10,14 +10,24 @@ provider skill owns and several consumers execute.
 Tested with: the stale-base refusal before any journal opens, an unfetchable
 base reported as a diagnostic line rather than a traceback, the
 start/append-scope/append-finding/finish round trip, a finish before every
-changed file has a scope-advanced event, a rename's source and destination
-scope, a finding's optional `unit` and `tracked` fields carried onto the
+changed file has a scope-advanced event, a content-changed rename required at
+its new path only and never at its former path, a declared generated extent
+and a content-unchanged rename listed at `start`, skipped by `finish` without
+a scope-advanced event or an unread mark and recorded on the run-completed
+event, the declaration read at the scope's base ref, a relation flagged when
+the changeset also changes its sources or generator, a changeset that changes
+the declaration exempting no extent, flagging every relation with the changed
+declaration as its reason at `start`, and carrying the changed declaration's path on the run-completed event, `finish --unread-file` reading one
+unread path per line, a finding's optional `unit` and `tracked` fields carried onto the
 finding-reported event and a tracked `debt` finding counted toward `debt`, a
 nonzero `spx journal` exit propagated with its stderr, a finish that marks
 changed files unread sealing `failed` with the unread files named in the
 terminal event, a finish that leaves a changed file neither advanced nor marked
 unread refused, a branch value naming a commit replaced by the checked-out
-branch as the run's branch identity, and scratch cleanup on every failure path.
+branch as the run's branch identity, and scratch cleanup: `start` removes its
+scratch directory on every failure exit and on any exception after creating it,
+and each later verb removes it on every non-zero exit, so a failed verb, a
+coverage refusal included, ends the run, and `finish` removes it on every exit.
 """
 
 from __future__ import annotations
@@ -28,10 +38,12 @@ import importlib.util
 import json
 import os
 import pathlib
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from types import ModuleType
@@ -42,6 +54,8 @@ _SKILL_DIR = _HERE.parent
 _SKILLS_DIR = _SKILL_DIR.parent
 _REVIEW_PROMPT = pathlib.Path("references") / "review-prompt.md"
 _STATE_FILENAME = "state.json"
+_MANIFEST_NAME = "review manifest"
+_STATE_NAME = "review runner state"
 _REVIEW_TYPE = "review"
 _DEFAULT_TARGET = "working-diff"
 _PARTICIPANTS = ("review",)
@@ -57,14 +71,61 @@ JOURNAL_ENV_KEYS = (
     ENV_PULL_REQUEST_NUMBER,
 )
 
+# The verbs the runner issues to ``spx journal --type review``.
+JOURNAL_OPEN = "open"
+JOURNAL_APPEND = "append"
+JOURNAL_READ = "read"
+JOURNAL_SEAL = "seal"
+
+# Keys of the run-scope record inside the run metadata. ``CHANGED_FILES_KEY`` also
+# names the changed-file list in the ``start`` payload.
+SCOPE_BASE_REF = "baseRef"
+SCOPE_HEAD_REF = "headRef"
+CHANGED_FILES_KEY = "changedFiles"
+SCOPE_REVIEW_INPUT_SHA256 = "reviewInputSha256"
+
+# Keys of the ``start`` payload. The runner state file shares every key but
+# ``START_STATE_PATH`` and ``CHANGED_FILES_KEY``; ``START_RUN_TOKEN`` is also the key
+# under which ``spx journal open`` prints the token the payload relays.
+START_RUN_TOKEN = "runToken"
+START_STATE_PATH = "statePath"
+START_DIFF_PATH = "diffPath"
+START_MANIFEST_PATH = "manifestPath"
+START_GENERATED_EXTENTS = "generatedExtents"
+START_RENAMES = "renames"
+# Whether the generated-sources declaration changed: a boolean in the ``start``
+# payload and the runner state, the declaration's path in the review record.
+DECLARATION_CHANGED_KEY = "generatedDeclarationChanged"
+STATE_METADATA = "metadata"
+
+# Keys of the review record the run-completed event's data carries.
+REVIEW_KEY = "review"
+REVIEW_BLOCKING = "blocking"
+REVIEW_DEBT = "debt"
+REVIEW_OVERALL = "overall"
+REVIEW_UNREAD = "unread"
+REVIEW_SKIPPED_GENERATED = "skippedGenerated"
+REVIEW_RENAMED_UNCHANGED = "renamedUnchanged"
+
 
 def _load_module(name: str, path: pathlib.Path) -> ModuleType:
     cached = sys.modules.get(name)
     if cached is not None:
         return cached
+    if not path.is_file():
+        raise RuntimeError(
+            f"cannot load module {name!r}: {path} does not exist. The sibling "
+            "skills (project-run-journal, scope-changeset) must be installed "
+            "beside review-changes under the same skills directory; reinstall "
+            "the product-tree plugin so every skill is present."
+        )
     spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
-        raise RuntimeError(f"cannot load {name} from {path}")
+        raise RuntimeError(
+            f"cannot load module {name!r} from {path}: Python found no import "
+            "loader for the file. Confirm it is a readable .py module and "
+            "reinstall the product-tree plugin if it is damaged."
+        )
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
     spec.loader.exec_module(module)
@@ -116,34 +177,68 @@ def _review_config_digest() -> str:
     )
 
 
+def _error_text(exc: BaseException) -> str:
+    """Return the exception's message, naming its type when the message is empty."""
+    return str(exc) or f"{type(exc).__name__} raised with no message"
+
+
 def _read_json_file(path: pathlib.Path, *, name: str) -> dict[str, Any]:
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
-        raise ValueError(f"{name} is invalid JSON: {exc.msg}") from exc
+        raise ValueError(
+            f"{name} {path} is invalid JSON: {exc.msg} at line {exc.lineno} "
+            f"column {exc.colno}. Do not edit the file by hand; start a new "
+            "run with `review_run.py start` to regenerate it."
+        ) from exc
     except OSError as exc:
-        raise ValueError(f"cannot read {name} at {path}: {exc}") from exc
+        raise ValueError(
+            f"cannot read {name} at {path}: {_error_text(exc)}. Pass the path "
+            "that `review_run.py start` printed, and confirm the run was not "
+            "already ended by `finish` or a failed verb, which remove its "
+            "scratch directory."
+        ) from exc
     if not isinstance(value, dict):
-        raise ValueError(f"{name} must be a JSON object")
+        raise ValueError(
+            f"{name} {path} must be a JSON object, got {type(value).__name__}. "
+            "Start a new run with `review_run.py start` to regenerate it."
+        )
     return value
 
 
-def _manifest_changed_files(manifest: dict[str, Any]) -> list[str]:
-    sections = manifest.get("sections")
+def _manifest_changed_files(
+    manifest: dict[str, Any], *, path: pathlib.Path
+) -> list[str]:
+    sections = manifest.get(compute_diff.MANIFEST_SECTIONS)
     if not isinstance(sections, list):
-        raise ValueError("review manifest 'sections' must be a JSON array")
+        raise ValueError(
+            f"review manifest {path} key 'sections' must be a JSON array, got "
+            f"{type(sections).__name__}. Start a new run with "
+            "`review_run.py start` to regenerate the manifest."
+        )
     changed_files: list[str] = []
     seen: set[str] = set()
-    for section in sections:
+    for section_index, section in enumerate(sections):
         if not isinstance(section, dict):
-            raise ValueError("review manifest section must be a JSON object")
-        files = section.get("files")
+            raise ValueError(
+                f"review manifest {path} sections[{section_index}] must be a "
+                f"JSON object, got {type(section).__name__}. Start a new run "
+                "with `review_run.py start` to regenerate the manifest."
+            )
+        files = section.get(compute_diff.MANIFEST_SECTION_FILES)
         if not isinstance(files, list):
-            raise ValueError("review manifest section 'files' must be an array")
-        for file_value in files:
+            raise ValueError(
+                f"review manifest {path} sections[{section_index}] key 'files' "
+                f"must be a JSON array, got {type(files).__name__}. Start a "
+                "new run with `review_run.py start` to regenerate the manifest."
+            )
+        for file_index, file_value in enumerate(files):
             if not isinstance(file_value, str) or file_value == "":
                 raise ValueError(
-                    "review manifest file entries must be non-empty strings"
+                    f"review manifest {path} "
+                    f"sections[{section_index}].files[{file_index}] must be a "
+                    f"non-empty string, got {file_value!r}. Start a new run "
+                    "with `review_run.py start` to regenerate the manifest."
                 )
             if file_value not in seen:
                 seen.add(file_value)
@@ -151,10 +246,31 @@ def _manifest_changed_files(manifest: dict[str, Any]) -> list[str]:
     return changed_files
 
 
-def _require_manifest_str(manifest: dict[str, Any], key: str) -> str:
+def _require_manifest_str(
+    manifest: dict[str, Any], key: str, *, path: pathlib.Path
+) -> str:
     value = manifest.get(key)
     if not isinstance(value, str) or value == "":
-        raise ValueError(f"review manifest {key!r} must be a non-empty string")
+        raise ValueError(
+            f"review manifest {path} key {key!r} must be a non-empty string, "
+            f"got {value!r}; keys present: {', '.join(sorted(manifest))}. "
+            "Start a new run with `review_run.py start` to regenerate the "
+            "manifest."
+        )
+    return value
+
+
+def _record_list(
+    container: dict[str, Any], key: str, *, path: pathlib.Path, name: str
+) -> list[dict[str, Any]]:
+    """Return ``container[key]`` as a list of JSON objects; absent means empty."""
+    value = container.get(key, [])
+    if not isinstance(value, list) or not all(isinstance(item, dict) for item in value):
+        raise ValueError(
+            f"{name} {path} key {key!r} must be a JSON array of objects, got "
+            f"{value!r}. Start a new run with `review_run.py start` to "
+            "regenerate it."
+        )
     return value
 
 
@@ -162,7 +278,15 @@ def _target_kind() -> object:
     value = os.environ.get(ENV_TARGET_KIND, "").strip()
     if value == "":
         return jp.JournalTargetKind.BRANCH
-    return jp.JournalTargetKind(value)
+    try:
+        return jp.JournalTargetKind(value)
+    except ValueError as exc:
+        accepted = ", ".join(kind.value for kind in jp.JournalTargetKind)
+        raise ValueError(
+            f"{ENV_TARGET_KIND}={value!r} is not a valid target kind; "
+            f"accepted values: {accepted}. Set {ENV_TARGET_KIND} to one of "
+            "them or unset it to default to branch."
+        ) from exc
 
 
 def _pull_request_number(target_kind: object) -> int | None:
@@ -170,14 +294,30 @@ def _pull_request_number(target_kind: object) -> int | None:
     if target_kind == jp.JournalTargetKind.PULL_REQUEST:
         if value == "":
             raise ValueError(
-                f"{ENV_PULL_REQUEST_NUMBER} is required for pull-request target"
+                f"{ENV_PULL_REQUEST_NUMBER} is empty while {ENV_TARGET_KIND} is "
+                "pull-request; set it to the positive pull request number, "
+                "for example 123."
             )
-        number = int(value)
+        try:
+            number = int(value)
+        except ValueError as exc:
+            raise ValueError(
+                f"{ENV_PULL_REQUEST_NUMBER}={value!r} is not an integer; "
+                f"set {ENV_PULL_REQUEST_NUMBER} to the positive pull request "
+                "number, for example 123."
+            ) from exc
         if number <= 0:
-            raise ValueError(f"{ENV_PULL_REQUEST_NUMBER} must be positive")
+            raise ValueError(
+                f"{ENV_PULL_REQUEST_NUMBER}={value!r} must be a positive "
+                "integer; set it to the pull request number, for example 123."
+            )
         return number
     if value:
-        raise ValueError(f"{ENV_PULL_REQUEST_NUMBER} requires pull-request target")
+        raise ValueError(
+            f"{ENV_PULL_REQUEST_NUMBER}={value!r} is set while "
+            f"{ENV_TARGET_KIND} is not pull-request; set {ENV_TARGET_KIND} to "
+            f"pull-request or unset {ENV_PULL_REQUEST_NUMBER}."
+        )
     return None
 
 
@@ -202,15 +342,25 @@ def _journal_env_from_metadata(metadata: dict[str, Any]) -> dict[str, str]:
     return journal_env
 
 
-def _journal_env_from_state(state: dict[str, Any]) -> dict[str, str]:
+def _journal_env_from_state(
+    state: dict[str, Any], *, path: pathlib.Path
+) -> dict[str, str]:
     value = state.get("journalEnv")
     if not isinstance(value, dict):
-        raise ValueError("review runner state missing journalEnv object")
+        raise ValueError(
+            f"review runner state {path} key 'journalEnv' must be a JSON "
+            f"object, got {type(value).__name__}; keys present: "
+            f"{', '.join(sorted(state))}. Pass the statePath that "
+            "`review_run.py start` printed, or start a new run."
+        )
     journal_env: dict[str, str] = {}
     for key, env_value in value.items():
         if not isinstance(key, str) or not isinstance(env_value, str):
             raise ValueError(
-                "review runner state journalEnv must map strings to strings"
+                f"review runner state {path} key 'journalEnv' must map "
+                f"strings to strings; entry {key!r} has value {env_value!r} "
+                f"of type {type(env_value).__name__}. Pass the statePath "
+                "that `review_run.py start` printed, or start a new run."
             )
         journal_env[key] = env_value
     return journal_env
@@ -239,8 +389,8 @@ def _names_commit_not_branch(value: str, repo: pathlib.Path) -> bool:
 def _branch_identity(repo: pathlib.Path) -> str:
     """The run's branch identity: a branch name, never a commit.
 
-    An exported branch value that names a commit and no branch ref, as a
-    commit-range input exports, yields the checked-out branch.
+    A branch value in the process environment that names a commit and no
+    branch ref, as a commit-range input supplies, yields the checked-out branch.
     """
     exported = os.environ.get(ENV_BRANCH, "").strip()
     if exported and not _names_commit_not_branch(exported, repo):
@@ -252,14 +402,20 @@ def _metadata_from_manifest(
     *, manifest_path: pathlib.Path, started_at: str, target: str
 ) -> dict[str, Any]:
     repo = pathlib.Path.cwd()
-    manifest = _read_json_file(manifest_path, name="review manifest")
-    base_ref = _require_manifest_str(manifest, "base_ref")
-    head_ref = _require_manifest_str(manifest, "head_ref")
+    manifest = _read_json_file(manifest_path, name=_MANIFEST_NAME)
+    base_ref = _require_manifest_str(
+        manifest, compute_diff.MANIFEST_BASE_REF, path=manifest_path
+    )
+    head_ref = _require_manifest_str(
+        manifest, compute_diff.MANIFEST_HEAD_REF, path=manifest_path
+    )
     scope = {
-        "baseRef": base_ref,
-        "headRef": head_ref,
-        "changedFiles": _manifest_changed_files(manifest),
-        "reviewInputSha256": _require_manifest_str(manifest, "diff_sha256"),
+        SCOPE_BASE_REF: base_ref,
+        SCOPE_HEAD_REF: head_ref,
+        CHANGED_FILES_KEY: _manifest_changed_files(manifest, path=manifest_path),
+        SCOPE_REVIEW_INPUT_SHA256: _require_manifest_str(
+            manifest, compute_diff.MANIFEST_DIFF_SHA256, path=manifest_path
+        ),
     }
     branch_name = _branch_identity(repo)
     target_kind = _target_kind()
@@ -308,6 +464,13 @@ def _propagate_failure(result: subprocess.CompletedProcess[str]) -> int | None:
         return None
     sys.stdout.write(result.stdout)
     sys.stderr.write(result.stderr)
+    if not result.stderr.strip():
+        sys.stderr.write(
+            f"`{shlex.join(str(arg) for arg in result.args)}` exited "
+            f"{result.returncode} and wrote nothing to stderr. Run `spx "
+            "journal --help` to confirm the installed spx supports the verb, "
+            "and rerun the review from `review_run.py start`.\n"
+        )
     return result.returncode or 1
 
 
@@ -321,7 +484,12 @@ def _journal_json(
     try:
         return 0, json.loads(result.stdout), result.stdout
     except json.JSONDecodeError as exc:
-        sys.stderr.write(f"spx journal returned invalid JSON: {exc.msg}\n")
+        sys.stderr.write(
+            f"`spx journal {shlex.join(args)}` returned invalid JSON on "
+            f"stdout: {exc.msg} at line {exc.lineno} column {exc.colno}. "
+            "Confirm the installed spx supports this journal verb, then "
+            "start a new run with `review_run.py start`.\n"
+        )
         return 1, None, result.stdout
 
 
@@ -329,7 +497,7 @@ def _append_event(
     run_token: str, event: dict[str, object], *, journal_env: dict[str, str]
 ) -> int:
     result = _run_journal(
-        "append",
+        JOURNAL_APPEND,
         "--type",
         _REVIEW_TYPE,
         "--run",
@@ -344,11 +512,28 @@ def _append_event(
 
 
 def _state_path(scratch_dir: pathlib.Path) -> pathlib.Path:
-    return scratch_dir / _STATE_FILENAME
+    """The state file inside `scratch_dir`, confined to the temporary-file root.
+
+    The scratch directory is one `start` created under the temporary-file
+    root. The path is normalized and checked against that root before any
+    write, so neither a value read out of a file nor a crafted directory name
+    chooses a destination outside it.
+    """
+    temp_root = os.path.realpath(tempfile.gettempdir())
+    candidate = os.path.normpath(
+        os.path.join(os.path.realpath(scratch_dir), _STATE_FILENAME)
+    )
+    if not candidate.startswith(temp_root + os.sep):
+        raise ValueError(
+            f"review runner state path {candidate} lies outside the temporary "
+            f"root {temp_root}. Start a new run with `review_run.py start`, "
+            "which creates its scratch directory under that root."
+        )
+    return pathlib.Path(candidate)
 
 
-def _write_state(state: dict[str, object]) -> pathlib.Path:
-    scratch_dir = pathlib.Path(str(state["scratchDir"]))
+def _write_state(state: dict[str, object], scratch_dir: pathlib.Path) -> pathlib.Path:
+    """Write the run state into the scratch directory `start` created."""
     path = _state_path(scratch_dir)
     path.write_text(
         json.dumps(state, sort_keys=True, indent=2) + "\n", encoding="utf-8"
@@ -357,13 +542,23 @@ def _write_state(state: dict[str, object]) -> pathlib.Path:
 
 
 def _read_state(path: pathlib.Path) -> dict[str, Any]:
-    state = _read_json_file(path, name="review runner state")
-    run_token = state.get("runToken")
+    state = _read_json_file(path, name=_STATE_NAME)
+    run_token = state.get(START_RUN_TOKEN)
     if not isinstance(run_token, str) or run_token == "":
-        raise ValueError("review runner state missing non-empty runToken")
-    metadata = state.get("metadata")
+        raise ValueError(
+            f"review runner state {path} key 'runToken' must be a non-empty "
+            f"string, got {run_token!r}; keys present: "
+            f"{', '.join(sorted(state))}. Pass the statePath that "
+            "`review_run.py start` printed, or start a new run."
+        )
+    metadata = state.get(STATE_METADATA)
     if not isinstance(metadata, dict):
-        raise ValueError("review runner state missing metadata object")
+        raise ValueError(
+            f"review runner state {path} key 'metadata' must be a JSON "
+            f"object, got {type(metadata).__name__}; keys present: "
+            f"{', '.join(sorted(state))}. Pass the statePath that "
+            "`review_run.py start` printed, or start a new run."
+        )
     return state
 
 
@@ -400,9 +595,18 @@ def _finding_event_from_stdin(*, now: str, attempt: int) -> dict[str, object]:
     try:
         raw = json.loads(sys.stdin.read())
     except json.JSONDecodeError as exc:
-        raise ValueError(f"finding input is invalid JSON: {exc.msg}") from exc
+        raise ValueError(
+            f"finding input on stdin is invalid JSON: {exc.msg} at line "
+            f"{exc.lineno} column {exc.colno}. Supply one JSON object with "
+            "the keys id, concern, severity, file, line, rule, message, and "
+            "action."
+        ) from exc
     if not isinstance(raw, dict):
-        raise ValueError("finding input must be a JSON object")
+        raise ValueError(
+            "finding input on stdin must be a JSON object, got "
+            f"{type(raw).__name__}. Supply one JSON object with the keys id, "
+            "concern, severity, file, line, rule, message, and action."
+        )
     finding = jp.Finding(
         file=str(raw.get("file", "")),
         line=_line_number(raw.get("line")),
@@ -424,6 +628,9 @@ def _completed_event(
     prefix: list[dict[str, object]],
     completed_at: str,
     unread: list[str],
+    skipped_generated: list[dict[str, object]],
+    renamed_unchanged: list[dict[str, object]],
+    declaration_changed: bool,
 ) -> dict[str, object]:
     parsed = jp.run_metadata_from_json(json.dumps(metadata))
     run = replace(jp.run_from_metadata(parsed), completed_at=completed_at)
@@ -433,14 +640,78 @@ def _completed_event(
     event = jp.run_completed_event(run, status=status, now=completed_at)
     data = event.get("data")
     if isinstance(data, dict):
-        data["review"] = {
-            "blocking": _finding_counts(prefix)["blocking"],
-            "debt": _finding_counts(prefix)["debt"],
-            "overall": str(overall),
+        counts = _finding_counts(prefix)
+        review: dict[str, object] = {
+            REVIEW_BLOCKING: counts[REVIEW_BLOCKING],
+            REVIEW_DEBT: counts[REVIEW_DEBT],
+            REVIEW_OVERALL: str(overall),
         }
         if unread:
-            data["review"]["unread"] = list(unread)
+            review[REVIEW_UNREAD] = list(unread)
+        if declaration_changed:
+            review[DECLARATION_CHANGED_KEY] = str(compute_diff.GENERATED_SOURCES_PATH)
+        if skipped_generated:
+            review[REVIEW_SKIPPED_GENERATED] = skipped_generated
+        if renamed_unchanged:
+            review[REVIEW_RENAMED_UNCHANGED] = renamed_unchanged
+        data[REVIEW_KEY] = review
     return event
+
+
+def _generated_file_entries(
+    state: dict[str, Any], *, path: pathlib.Path
+) -> list[dict[str, object]]:
+    """One entry per exempt generated extent file and relation, in file order.
+
+    A relation flagged for a changed declaration exempts no file.
+    """
+    entries: list[dict[str, object]] = []
+    for extent in _record_list(
+        state, START_GENERATED_EXTENTS, path=path, name=_STATE_NAME
+    ):
+        if extent.get("flagged_reason"):
+            continue
+        files = extent.get("files")
+        relation = extent.get("relation")
+        regenerate = extent.get("regenerate", "")
+        if (
+            not isinstance(files, list)
+            or not all(isinstance(item, str) and item for item in files)
+            or not isinstance(relation, int)
+            or not isinstance(regenerate, str)
+        ):
+            raise ValueError(
+                f"review runner state {path} key 'generatedExtents' holds an "
+                f"entry with unusable files, relation, or regenerate: "
+                f"{extent!r}. Start a new run with `review_run.py start` to "
+                "regenerate it."
+            )
+        entries.extend(
+            {"file": file, "relation": relation, "regenerate": regenerate}
+            for file in files
+        )
+    return sorted(
+        entries, key=lambda entry: (str(entry["file"]), int(str(entry["relation"])))
+    )
+
+
+def _unchanged_rename_entries(
+    state: dict[str, Any], *, path: pathlib.Path
+) -> list[dict[str, object]]:
+    """One entry per rename whose content is unchanged, in path order."""
+    entries: list[dict[str, object]] = []
+    for record in _record_list(state, START_RENAMES, path=path, name=_STATE_NAME):
+        renamed = record.get("path")
+        former = record.get("former_path")
+        if not isinstance(renamed, str) or not renamed or not isinstance(former, str):
+            raise ValueError(
+                f"review runner state {path} key 'renames' holds an entry "
+                f"with an unusable path or former_path: {record!r}. Start a "
+                "new run with `review_run.py start` to regenerate it."
+            )
+        if record.get("content_unchanged") is True:
+            entries.append({"file": renamed, "formerPath": former})
+    return sorted(entries, key=lambda entry: str(entry["file"]))
 
 
 def _scope_coverage_error(
@@ -448,7 +719,14 @@ def _scope_coverage_error(
     metadata: dict[str, Any],
     prefix: list[dict[str, object]],
     unread: list[str],
+    exempt: set[str],
 ) -> str | None:
+    """Describe why the run's scope coverage is refused, or return None.
+
+    ``exempt`` holds the changed files that need neither a scope-advanced event
+    nor an unread mark: declared generated extents and pure renames. Every
+    refusal ends the run, so each message says so and names a new `start`.
+    """
     expected = _expected_scope_units(metadata)
     if isinstance(expected, str):
         return expected
@@ -458,32 +736,45 @@ def _scope_coverage_error(
     if contradictory:
         return (
             f"files both read and marked unread: {', '.join(contradictory)}. "
-            "A file with a scope-advanced event was read; drop --unread for "
-            "each of these files."
+            "A file with a scope-advanced event was read. The run is ended; "
+            "start a new run with `review_run.py start` and mark as unread "
+            "only the files the review did not read."
         )
     outside = sorted(marked_unread - expected)
     if outside:
         return (
             f"unread files outside changed files: {', '.join(outside)}. "
-            f"--unread names only changed files; the changed files are: "
-            f"{', '.join(sorted(expected))}. Drop or correct each --unread "
-            "value to one of them."
+            f"--unread and --unread-file name only changed files; the changed "
+            f"files are: {', '.join(sorted(expected))}. The run is ended; "
+            "start a new run with `review_run.py start` and name only files "
+            "from that list."
         )
 
     return _scope_unit_delta_message(
-        expected=expected - marked_unread, advanced=advanced
+        required=expected - exempt - marked_unread,
+        expected=expected,
+        advanced=advanced,
     )
 
 
 def _expected_scope_units(metadata: dict[str, Any]) -> set[str] | str:
     scope = metadata.get(jp.RUN_STATE_SCOPE)
     if not isinstance(scope, dict):
-        return "review run metadata missing scope"
-    changed_files = scope.get("changedFiles")
+        return (
+            "review run metadata key 'scope' must be a JSON object, got "
+            f"{type(scope).__name__}; keys present: "
+            f"{', '.join(sorted(metadata))}. The state file is damaged; "
+            "start a new run with `review_run.py start`."
+        )
+    changed_files = scope.get(CHANGED_FILES_KEY)
     if not isinstance(changed_files, list) or not all(
         isinstance(item, str) and item for item in changed_files
     ):
-        return "review run metadata scope.changedFiles must be non-empty strings"
+        return (
+            "review run metadata scope.changedFiles must be a list of "
+            f"non-empty strings, got {changed_files!r}. The state file is "
+            "damaged; start a new run with `review_run.py start`."
+        )
 
     return set(changed_files)
 
@@ -501,21 +792,32 @@ def _advanced_scope_units(prefix: list[dict[str, object]]) -> set[str]:
     return advanced
 
 
-def _scope_unit_delta_message(*, expected: set[str], advanced: set[str]) -> str | None:
-    missing = sorted(expected - advanced)
+def _scope_unit_delta_message(
+    *, required: set[str], expected: set[str], advanced: set[str]
+) -> str | None:
+    missing = sorted(required - advanced)
     unexpected = sorted(advanced - expected)
     parts: list[str] = []
     if missing:
-        parts.append(f"missing scope-advanced events for: {', '.join(missing)}")
+        parts.append(
+            f"missing scope-advanced events for: {', '.join(missing)}. The "
+            "run is ended; start a new run with `review_run.py start`, call "
+            "`review_run.py append-scope` for each file after reading it, and "
+            "pass --unread or --unread-file to `finish` for each file the "
+            "review did not read"
+        )
     if unexpected:
         parts.append(
-            f"scope-advanced events outside changed files: {', '.join(unexpected)}"
+            f"scope-advanced events outside changed files: "
+            f"{', '.join(unexpected)}. `append-scope` accepts only changed "
+            "files; the run is ended, so start a new run with "
+            "`review_run.py start`"
         )
     return "; ".join(parts) if parts else None
 
 
 def _finding_counts(events: list[dict[str, object]]) -> dict[str, int]:
-    counts = {"blocking": 0, "debt": 0}
+    counts = {REVIEW_BLOCKING: 0, REVIEW_DEBT: 0}
     for event in events:
         if event.get("type") != jp.FINDING_REPORTED:
             continue
@@ -523,9 +825,9 @@ def _finding_counts(events: list[dict[str, object]]) -> dict[str, int]:
         if not isinstance(data, dict):
             continue
         if data.get("severity") == jp.Severity.REJECT:
-            counts["blocking"] += 1
+            counts[REVIEW_BLOCKING] += 1
         if data.get("severity") == jp.Severity.WARNING:
-            counts["debt"] += 1
+            counts[REVIEW_DEBT] += 1
     return counts
 
 
@@ -547,7 +849,13 @@ def _start(args: argparse.Namespace) -> int:
     # resolution failure reports through the runner's diagnostic line.
     try:
         base_ref = compute_diff.resolve_base_ref()
-        head_ref = compute_diff.resolve_head_ref()
+        # The head resolves to a commit id before the base fetch below, which
+        # rewrites FETCH_HEAD, so a head named by that ref survives the fetch.
+        head_ref = str(
+            changeset_scope.commit_oid(
+                compute_diff.resolve_head_ref(), repo=pathlib.Path.cwd()
+            )
+        )
         changeset_scope.require_current_base(
             base_ref, head_ref, repo=pathlib.Path.cwd()
         )
@@ -559,19 +867,42 @@ def _start(args: argparse.Namespace) -> int:
         detail = " | ".join(
             line.strip() for line in (exc.stderr or "").splitlines() if line.strip()
         )
-        sys.stderr.write(f"{exc}: {detail}\n")
+        sys.stderr.write(
+            f"{exc}: {detail or 'git wrote nothing to stderr'}. Check that "
+            "the remote is reachable and the base ref exists, then rerun "
+            "`review_run.py start`.\n"
+        )
         return 1
     except (OSError, RuntimeError, TypeError, ValueError) as exc:
-        sys.stderr.write(f"{exc}\n")
+        sys.stderr.write(
+            f"start: cannot resolve the review refs in {pathlib.Path.cwd()}: "
+            f"{_error_text(exc)}. Set SPX_VERIFY_BASE_REF and "
+            "SPX_VERIFY_HEAD_REF if the defaults do not apply, then rerun "
+            "`review_run.py start`.\n"
+        )
         return 1
     scratch_dir = pathlib.Path(tempfile.mkdtemp(prefix="review-changes-"))
+    started = False
     try:
         summary = compute_diff.write_bundle(
             base_ref=base_ref,
             head_ref=head_ref,
             bundle_dir=scratch_dir,
         )
-        manifest_path = pathlib.Path(str(summary["manifest_path"]))
+        manifest_path = pathlib.Path(str(summary[compute_diff.SUMMARY_MANIFEST_PATH]))
+        if not _manifest_changed_files(
+            _read_json_file(manifest_path, name=_MANIFEST_NAME), path=manifest_path
+        ):
+            repo = pathlib.Path.cwd()
+            sys.stderr.write(
+                "start: the review scope holds no changed path between base "
+                f"commit {changeset_scope.commit_oid(base_ref, repo=repo)} and "
+                f"head commit {head_ref}; no journal was opened. Check that "
+                f"{compute_diff.ENV_BASE_REF} and {compute_diff.ENV_HEAD_REF} "
+                "name the changeset to review, then rerun "
+                "`review_run.py start`.\n"
+            )
+            return 1
         metadata = _metadata_from_manifest(
             manifest_path=manifest_path,
             started_at=started_at,
@@ -579,44 +910,71 @@ def _start(args: argparse.Namespace) -> int:
         )
         journal_env = _journal_env_from_metadata(metadata)
         code, opened, _raw = _journal_json(
-            "open", "--type", _REVIEW_TYPE, journal_env=journal_env
+            JOURNAL_OPEN, "--type", _REVIEW_TYPE, journal_env=journal_env
         )
         if code != 0:
-            shutil.rmtree(scratch_dir)
             return code
-        if not isinstance(opened, dict) or not isinstance(opened.get("runToken"), str):
-            shutil.rmtree(scratch_dir)
-            sys.stderr.write("spx journal open did not return runToken\n")
+        if not isinstance(opened, dict) or not isinstance(
+            opened.get(START_RUN_TOKEN), str
+        ):
+            sys.stderr.write(
+                "`spx journal open --type review` must print a JSON object "
+                "with a string 'runToken', got "
+                f"{opened!r}. Confirm the installed spx supports `spx "
+                "journal open` and rerun `review_run.py start`.\n"
+            )
             return 1
-        run_token = str(opened["runToken"])
+        run_token = str(opened[START_RUN_TOKEN])
         event = jp.scope_entered_event(
             jp.run_from_metadata(jp.run_metadata_from_json(json.dumps(metadata))),
             now=started_at,
         )
         code = _append_event(run_token, event, journal_env=journal_env)
         if code != 0:
-            shutil.rmtree(scratch_dir)
             return code
+        manifest = _read_json_file(manifest_path, name=_MANIFEST_NAME)
+        generated_extents = _record_list(
+            manifest,
+            compute_diff.MANIFEST_GENERATED_EXTENTS,
+            path=manifest_path,
+            name=_MANIFEST_NAME,
+        )
+        renames = _record_list(
+            manifest,
+            compute_diff.MANIFEST_RENAMES,
+            path=manifest_path,
+            name=_MANIFEST_NAME,
+        )
+        declaration_changed = (
+            manifest.get(compute_diff.MANIFEST_GENERATED_DECLARATION_CHANGED) is True
+        )
+        diff_path = str(summary[compute_diff.SUMMARY_DIFF_PATH])
         state: dict[str, object] = {
-            "runToken": run_token,
+            START_RUN_TOKEN: run_token,
             "startedAt": started_at,
             "scratchDir": str(scratch_dir),
-            "diffPath": str(summary["diff_path"]),
-            "manifestPath": str(manifest_path),
-            "metadata": metadata,
+            START_DIFF_PATH: diff_path,
+            START_MANIFEST_PATH: str(manifest_path),
+            STATE_METADATA: metadata,
             "journalEnv": journal_env,
+            START_GENERATED_EXTENTS: generated_extents,
+            DECLARATION_CHANGED_KEY: declaration_changed,
+            START_RENAMES: renames,
         }
-        state_path = _write_state(state)
-        manifest = _read_json_file(manifest_path, name="review manifest")
+        state_path = _write_state(state, scratch_dir)
         output = {
-            "runToken": run_token,
-            "statePath": str(state_path),
-            "diffPath": str(summary["diff_path"]),
-            "manifestPath": str(manifest_path),
-            "changedFiles": _manifest_changed_files(manifest),
+            START_RUN_TOKEN: run_token,
+            START_STATE_PATH: str(state_path),
+            START_DIFF_PATH: diff_path,
+            START_MANIFEST_PATH: str(manifest_path),
+            CHANGED_FILES_KEY: _manifest_changed_files(manifest, path=manifest_path),
+            START_GENERATED_EXTENTS: generated_extents,
+            DECLARATION_CHANGED_KEY: declaration_changed,
+            START_RENAMES: renames,
         }
         json.dump(output, sys.stdout, sort_keys=True)
         sys.stdout.write("\n")
+        started = True
         return 0
     except (
         OSError,
@@ -625,21 +983,30 @@ def _start(args: argparse.Namespace) -> int:
         TypeError,
         ValueError,
     ) as exc:
-        if scratch_dir.is_dir():
-            shutil.rmtree(scratch_dir)
-        sys.stderr.write(f"{exc}\n")
+        sys.stderr.write(
+            f"start: the review run could not be opened: {_error_text(exc)}. "
+            "The scratch directory was removed; fix the cause and rerun "
+            "`review_run.py start`.\n"
+        )
         return 1
+    finally:
+        if not started and scratch_dir.is_dir():
+            shutil.rmtree(scratch_dir)
 
 
 def _append_scope(args: argparse.Namespace) -> int:
     try:
         state = _read_state(args.state)
-        journal_env = _journal_env_from_state(state)
+        journal_env = _journal_env_from_state(state, path=args.state)
         event = jp.scope_advanced_event(args.unit, now=_utc_now())
     except (OSError, TypeError, ValueError) as exc:
-        sys.stderr.write(f"{exc}\n")
+        sys.stderr.write(
+            f"append-scope: cannot append unit {args.unit!r} using state "
+            f"{args.state}: {_error_text(exc)}. The run is ended; start a new "
+            "one with `review_run.py start`.\n"
+        )
         return 1
-    code = _append_event(str(state["runToken"]), event, journal_env=journal_env)
+    code = _append_event(str(state[START_RUN_TOKEN]), event, journal_env=journal_env)
     if code != 0:
         return code
     json.dump({"appended": "scope", "unit": args.unit}, sys.stdout, sort_keys=True)
@@ -650,12 +1017,16 @@ def _append_scope(args: argparse.Namespace) -> int:
 def _append_finding(args: argparse.Namespace) -> int:
     try:
         state = _read_state(args.state)
-        journal_env = _journal_env_from_state(state)
+        journal_env = _journal_env_from_state(state, path=args.state)
         event = _finding_event_from_stdin(now=_utc_now(), attempt=1)
     except (OSError, TypeError, ValueError) as exc:
-        sys.stderr.write(f"{exc}\n")
+        sys.stderr.write(
+            f"append-finding: cannot append the finding using state "
+            f"{args.state}: {_error_text(exc)}. The run is ended; start a new "
+            "one with `review_run.py start`.\n"
+        )
         return 1
-    code = _append_event(str(state["runToken"]), event, journal_env=journal_env)
+    code = _append_event(str(state[START_RUN_TOKEN]), event, journal_env=journal_env)
     if code != 0:
         return code
     json.dump({"appended": "finding"}, sys.stdout, sort_keys=True)
@@ -663,13 +1034,30 @@ def _append_finding(args: argparse.Namespace) -> int:
     return 0
 
 
+def _unread_from_files(paths: list[pathlib.Path]) -> set[str]:
+    """Read one changed path per line from each file; blank lines name nothing."""
+    unread: set[str] = set()
+    for path in paths:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            raise ValueError(
+                f"cannot read the --unread-file {path}: {_error_text(exc)}. "
+                "Write one changed path per line to a readable UTF-8 file"
+            ) from exc
+        unread.update(
+            line.rstrip("\r") for line in text.split("\n") if line.rstrip("\r")
+        )
+    return unread
+
+
 def _finish(args: argparse.Namespace) -> int:
     try:
         state = _read_state(args.state)
-        journal_env = _journal_env_from_state(state)
-        run_token = str(state["runToken"])
+        journal_env = _journal_env_from_state(state, path=args.state)
+        run_token = str(state[START_RUN_TOKEN])
         code, prefix_value, _raw = _journal_json(
-            "read",
+            JOURNAL_READ,
             "--type",
             _REVIEW_TYPE,
             "--run",
@@ -681,38 +1069,81 @@ def _finish(args: argparse.Namespace) -> int:
         if code != 0:
             return code
         if not isinstance(prefix_value, list):
-            sys.stderr.write("spx journal read output must be a JSON event array\n")
+            sys.stderr.write(
+                f"`spx journal read --type review --run {run_token} --from 0` "
+                "must print a JSON array of events, got "
+                f"{type(prefix_value).__name__}. Confirm the installed spx "
+                "supports `spx journal read`. The run is ended; start a new "
+                "run with `review_run.py start`.\n"
+            )
             return 1
         prefix = [event for event in prefix_value if isinstance(event, dict)]
-        unread = sorted(set(args.unread))
+        unread = sorted(set(args.unread) | _unread_from_files(args.unread_file))
+        skipped_generated = _generated_file_entries(state, path=args.state)
+        skipped_files = {str(entry["file"]) for entry in skipped_generated}
+        renamed_unchanged = [
+            entry
+            for entry in _unchanged_rename_entries(state, path=args.state)
+            if entry["file"] not in skipped_files
+        ]
+        exempt = skipped_files | {str(entry["file"]) for entry in renamed_unchanged}
         coverage_error = _scope_coverage_error(
-            metadata=state["metadata"], prefix=prefix, unread=unread
+            metadata=state[STATE_METADATA], prefix=prefix, unread=unread, exempt=exempt
         )
         if coverage_error is not None:
             sys.stderr.write(f"{coverage_error}\n")
             return 1
         completed_at = _utc_now()
         event = _completed_event(
-            metadata=state["metadata"],
+            metadata=state[STATE_METADATA],
             prefix=prefix,
             completed_at=completed_at,
             unread=unread,
+            skipped_generated=skipped_generated,
+            renamed_unchanged=renamed_unchanged,
+            declaration_changed=state.get(DECLARATION_CHANGED_KEY) is True,
         )
         code = _append_event(run_token, event, journal_env=journal_env)
         if code != 0:
             return code
         sealed = _run_journal(
-            "seal", "--type", _REVIEW_TYPE, "--run", run_token, journal_env=journal_env
+            JOURNAL_SEAL,
+            "--type",
+            _REVIEW_TYPE,
+            "--run",
+            run_token,
+            journal_env=journal_env,
         )
         failed = _propagate_failure(sealed)
         if failed is not None:
             return failed
         sys.stdout.write(f"{run_token}\n")
-        _cleanup_state(args.state)
         return 0
     except (OSError, TypeError, ValueError) as exc:
-        sys.stderr.write(f"{exc}\n")
+        sys.stderr.write(
+            f"finish: cannot finish the run using state {args.state}: "
+            f"{_error_text(exc)}. The run is ended; start a new one with "
+            "`review_run.py start`.\n"
+        )
         return 1
+
+
+def _run_run_verb(
+    handler: Callable[[argparse.Namespace], int], args: argparse.Namespace
+) -> int:
+    """Run a verb on an open run and remove the run's scratch on every end.
+
+    `finish` ends the run on every exit; `append-scope` and `append-finding`
+    end it on a non-zero exit or an unhandled exception and leave it open on
+    success.
+    """
+    code = 1
+    try:
+        code = handler(args)
+        return code
+    finally:
+        if args.command == "finish" or code != 0:
+            _cleanup_state(args.state)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -741,15 +1172,26 @@ def main(argv: list[str] | None = None) -> int:
         default=[],
         help="a changed file the review did not read; seals the run failed",
     )
+    finish.add_argument(
+        "--unread-file",
+        action="append",
+        default=[],
+        type=pathlib.Path,
+        help=(
+            "a file listing one unread changed path per line; each path is "
+            "marked unread exactly as one --unread argument marks it"
+        ),
+    )
 
     args = parser.parse_args(argv)
+    if args.command == "start":
+        return _start(args)
     handlers = {
-        "start": _start,
         "append-scope": _append_scope,
         "append-finding": _append_finding,
         "finish": _finish,
     }
-    return handlers[args.command](args)
+    return _run_run_verb(handlers[args.command], args)
 
 
 if __name__ == "__main__":

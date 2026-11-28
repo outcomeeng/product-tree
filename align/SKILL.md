@@ -9,7 +9,7 @@ allowed-tools: Read, Glob, Grep, Skill
 
 <objective>
 
-A factual report of Spec Tree files' non-conformances to templates, atemporal voice, and content-placement rules — including an atemporal rewrite for each temporal-language finding and no severities or prioritization.
+A factual report of Product Tree files' non-conformances to templates, atemporal voice, and content-placement rules.
 
 </objective>
 
@@ -17,27 +17,23 @@ A factual report of Spec Tree files' non-conformances to templates, atemporal vo
 
 1. **FACTS AND REQUIRED REWRITES ONLY** — Report what violates which rule. Include the atemporal rewrite required for each temporal-language finding; suggest no other fix. Never rate severity. Never say "should", "consider", or "recommend."
 2. **RULES FROM UNDERSTANDING** — All conformance rules live in the understanding skill's inline foundation and templates. This skill owns zero rules. Read them at check time.
-3. **STRICT CLASSIFICATION** — Only the seven kinds — `.product`, `.substrate`, `.capability`, `.domain`, `.interface`, `.surface`, `.variant` — and the prior `.enabler` and `.outcome` forms a tree authored under a 3.x methodology version still carries are recognized node kinds. Only `.adr.md`, `.pdr.md`, `{slug}.spec.md`, `{slug}.outcome.md`, and the prior forms `{slug}.md` and `*.product.md` are recognized files. Anything else is "unrecognized."
+3. **STRICT CLASSIFICATION** — Only the node kinds and file forms live `/understand` `<identity_and_kinds>` and `<files_in_a_node>` recognize, with the prior forms a tree authored under a 3.x methodology version still carries, are recognized. Anything else is "unrecognized."
 4. **COMPLETE SCAN** — Check every `.md` file in scope. Do not skip files. Do not sample.
-5. **FOUNDATION REQUIRED** — The `<SPEC_TREE_FOUNDATION>` marker must be present. If absent, invoke `spec-tree:understand` before continuing.
+5. **FOUNDATION REQUIRED** — The `<PRODUCT_TREE_FOUNDATION>` marker must be present.
 6. **CHANGESET SCOPE FROM THE SHARED PRIMITIVE** — When checking downstream alignment for a branch changeset, consume the supplied changed-file set derived through `/scope-changeset`. Do not hand-roll base-ref or git-diff derivation in this skill.
 
 </principles>
 
 <required_references>
 
-Invoke `spec-tree:understand` and use its live inline foundation. Read the conditional templates in full before checking conformance:
+Use skill `product-tree:understand` and use its live inline foundation. Read the conditional templates in full before checking conformance:
 
 - Live `/understand` `<atemporal_voice>` and `<decision_to_spec_alignment>`
-- Live `/understand` `<assertion_types>` — the five assertion types and their canonical headings
-- `${CLAUDE_SKILL_DIR}/../understand/references/artifact-placement.md` `<common_misplacements>` — a conditional reference, read in full
+- Live `/understand` `<assertion_types>` — the assertion types and their canonical headings
+- The `artifact-placement.md` reference the live `/understand` `<artifact_placement>` section names, `<common_misplacements>` — a conditional reference, read in full
 - Live `/understand` `<files_in_a_node>` — the canonical node shape, including the skip targets it declares
-- Live `/understand` `<identity_and_kinds>` and `<product_scope>` — the seven kinds, their openings, and containment
-- `${CLAUDE_SKILL_DIR}/../understand/templates/decisions/decision-name.adr.md`
-- `${CLAUDE_SKILL_DIR}/../understand/templates/decisions/decision-name.pdr.md`
-- `${CLAUDE_SKILL_DIR}/../understand/templates/product/product-name.spec.md`
-- `${CLAUDE_SKILL_DIR}/../understand/templates/nodes/substrate-name.spec.md`, `capability-name.spec.md`, `domain-name.spec.md`, `interface-name.spec.md`, `surface-name.spec.md`, and `variant-name.spec.md`
-- `${CLAUDE_SKILL_DIR}/../understand/templates/records/node-name.outcome.md`
+- Live `/understand` `<identity_and_kinds>` and `<product_scope>` — the node kinds, their openings, and containment
+- The canonical templates beneath the `Template root` the live `<PRODUCT_TREE_FOUNDATION>` marker records: `decisions/decision-name.adr.md`, `decisions/decision-name.pdr.md`, `product/product-name.spec.md`, `nodes/substrate-name.spec.md`, `nodes/capability-name.spec.md`, `nodes/domain-name.spec.md`, `nodes/interface-name.spec.md`, `nodes/surface-name.spec.md`, `nodes/variant-name.spec.md`, and `records/node-name.outcome.md`; a marker that lacks `Template root` requires `/understand` to run again before any template is read
 
 </required_references>
 
@@ -62,17 +58,17 @@ Classify each `.md` file in scope by its filename extension or parent directory 
 | Spec file inside `*.outcome/` directory (prior form) | Outcome        | none — report the hypothesis as belonging in an outcome record |
 | Any other `.md` file                                 | Unrecognized   | None                                                           |
 
-**Spec file** means the file whose name matches the directory slug: `auth.spec.md` inside `10-auth.capability/`, or `auth.md` inside `10-auth.enabler/` in the prior form. Other `.md` files in the directory (like `CLAUDE.md` and `AGENTS.md`) are not spec files — skip them.
+**Spec file** means the file whose name matches the directory slug: `auth.spec.md` inside `10-auth.capability/`, or `auth.md` inside `10-auth.enabler/` in the prior form. Other `.md` files in the directory are not spec files.
 
-**Unrecognized** includes directories with suffixes like `.feature` or `.story`. These are not Spec Tree node kinds. Report the classification failure as a finding.
+**Unrecognized** includes directories with suffixes like `.feature` or `.story`. These are not Product Tree node kinds. Report the classification failure as a finding.
 
 **Files to skip entirely:**
 
 - `CLAUDE.md` and `AGENTS.md` files (agent guides, not specs)
 - Files inside `tests/` directories (test code, not specs)
-- `ISSUES.md` files, and any `PLAN.md` a tree authored under a 3.x version still carries (stale-prone coordination notes, not spec artifacts)
+- `ISSUES.md` files, and any `PLAN.md` a tree authored under a 3.x version still carries (stale-prone notes, not spec artifacts)
 - Files inside `spx/local/` directory (skill overlays, not spec artifacts)
-- Files inside an `evals/` directory sitting directly under a node directory (the co-located `[eval]` evidence lane the canonical node shape in live `/understand` `<files_in_a_node>` declares, not spec artifacts); an `evals/` directory anywhere else stays in scope
+- Files inside an `evals/` directory sitting directly under a node directory (the co-located Evaluate evidence lane the canonical node shape in live `/understand` `<files_in_a_node>` declares, not spec artifacts); an `evals/` directory anywhere else stays in scope
 - Files inside a `knowledge/` directory sitting directly under a node directory or the product root (knowledge bundles the canonical node shape in live `/understand` `<files_in_a_node>` declares, not spec artifacts); a `knowledge/` directory anywhere else stays in scope
 
 </file_classification>
@@ -87,7 +83,7 @@ Compare each classified file's `##` headings against its template's `##` heading
 
 - **Missing section**: Template has `## Purpose` but file does not
 - **Name mismatch**: File has `## Problem` where template expects `## Purpose`
-- **Unrecognized assertion type**: Assertion heading not in the five types defined by live `/understand` `<assertion_types>` (Scenarios, Mappings, Conformance, Properties, Compliance)
+- **Unrecognized assertion type**: Assertion heading not among the types live `/understand` `<assertion_types>` defines
 
 **Do NOT report:**
 
@@ -98,7 +94,7 @@ Compare each classified file's `##` headings against its template's `##` heading
 
 <ancestor_decision_conformance>
 
-For each classified output-kind spec, including the prior forms, invoke `/contextualize` on the spec's canonical full node path and compare the spec against every applicable ADR and PDR in the resulting context. A governing decision wins over the spec.
+For each classified output-kind spec, including the prior forms, use skill `product-tree:contextualize` on the spec's canonical full node path and compare the spec against every applicable ADR and PDR in the resulting context. A governing decision wins over the spec.
 
 **Report as findings:**
 
@@ -108,7 +104,7 @@ For each classified output-kind spec, including the prior forms, invoke `/contex
 
 **Do NOT report:**
 
-- A decision cited only by `ISSUES.md` or another coordination note
+- A decision cited only by `ISSUES.md` or another note
 - A lower-layer test or implementation mismatch as a decision contradiction
 
 </ancestor_decision_conformance>
@@ -158,14 +154,14 @@ Read the `<common_misplacements>` section of `/understand` `references/artifact-
 
 <downstream_alignment_conformance>
 
-Use the live `/understand` `<decision_to_spec_alignment>` section. For changeset checks, use the exact changed-file set derived through `/scope-changeset`. Stop and request that derived set when it is absent; never derive git scope inside `/align`.
+Use the live `/understand` `<decision_to_spec_alignment>` section. For changeset checks, use the exact changed-file set derived through `/scope-changeset`.
 
-For each changed higher-level declaration — product spec, ADR, PDR, or ancestor spec — report a finding when the changed-file set contains neither:
+For each changed higher-level declaration — product document, ADR, PDR, or ancestor spec — report a finding when the changed-file set contains neither:
 
 - the first affected lower spec or specs that receive the new truth, nor
 - a Change, referenced from the changeset or its commit message, carrying the remaining downstream evidence or implementation work.
 
-Report only the factual gap: the changed higher-level declaration, the constraining scope, and the absent lower-spec or Change grounding. Do not choose the downstream structure in `/align`; structural ownership questions route to `/decompose`.
+Report only the factual gap: the changed higher-level declaration, the constraining scope, and the absent lower-spec or Change grounding. Do not choose the downstream structure here; structural ownership questions route to `/decompose`.
 
 </downstream_alignment_conformance>
 
@@ -173,21 +169,21 @@ Report only the factual gap: the changed higher-level declaration, the constrain
 
 <failure_modes>
 
-**Evidence specialization reported as duplication.** Claude reported child `[test]` rules over concrete workflow-observability helpers as duplicates of marketplace-wide ancestor semantic-evidence rules. The finding collapsed deterministic falsification at a narrow code surface into semantic judgment at a broad scope, so removing the child rules would have weakened the evidence chain. Compare both content and evidence mechanism before reporting duplication: same-content and same-evidence repetition is misplaced, while child `[test]` concretizing ancestor `[audit]` is valid specialization.
+**Evidence specialization reported as duplication.** Claude reported child Test rules over concrete workflow-observability helpers as duplicates of marketplace-wide ancestor semantic-evidence rules. The finding collapsed deterministic falsification at a narrow code surface into semantic judgment at a broad scope, so removing the child rules would have weakened the evidence chain. Compare both content and evidence mechanism before reporting duplication: same-content and same-evidence repetition is misplaced, while a child Test rule concretizing an ancestor Audit rule is valid specialization.
 
 </failure_modes>
 
 <workflow>
 
-1. **Gate**: Check the conversation for a live `<SPEC_TREE_FOUNDATION>` marker. If absent, invoke `spec-tree:understand` and resume only after it emits the marker.
-2. **Load rules**: Read every inline leaf and sibling-relative template named in `<required_references>`.
+1. **Gate**: Check the conversation for a live `<PRODUCT_TREE_FOUNDATION>` marker. If absent, use skill `product-tree:understand` and resume only after it emits the marker.
+2. **Load rules**: Read every inline leaf and every template beneath the live marker's `Template root` named in `<required_references>`. When the marker lacks `Template root`, use skill `product-tree:understand` again and read no template until it emits a marker that records one.
 3. **Scope**: Read `$ARGUMENTS` as the complete scope input. When it names one Markdown file, use that file directly; when it names a directory, use that directory; when it is empty, default to `spx/` in the product root. For a branch changeset, consume the exact changed-file set supplied in `$ARGUMENTS` after derivation through `/scope-changeset`; stop with that requirement when the set is absent.
-4. **Discover**: For a file scope, use that file directly. For a directory scope, glob `{scope}/**/*.md`. For a changeset scope, use every Markdown path in the supplied changed-file set directly. In every mode, exclude `CLAUDE.md` and `AGENTS.md`, `PLAN.md`, `ISSUES.md`, files inside `tests/`, files inside `spx/local/`, files inside an `evals/` directory sitting directly under a node directory, and files inside a `knowledge/` directory sitting directly under a node directory or the product root.
+4. **Discover**: For a file scope, use that file directly. For a directory scope, glob `{scope}/**/*.md`. For a changeset scope, use every Markdown path in the supplied changed-file set directly. In every mode, exclude the files `<file_classification>` lists under "Files to skip entirely".
 5. **Classify**: Map each file to its artifact type per `<file_classification>`.
 6. **Check each file**:
-   - If classified: run structural, language, and placement checks; for an output-kind spec, also run ancestor-decision conformance through `/contextualize`
+   - If classified: run structural, language, and placement checks; for an output-kind spec, also run ancestor-decision conformance per `<ancestor_decision_conformance>`
    - If unrecognized: report classification failure, then run language check only (language rules apply to all text)
-7. **Check downstream alignment for changesets**: For changed product specs, ADRs, PDRs, and ancestor specs, report missing first affected lower specs or Change grounding.
+7. **Check downstream alignment for changesets**: For changed product documents, ADRs, PDRs, and ancestor specs, report missing first affected lower specs or Change grounding.
 8. **Report**: Emit findings grouped by file path per `<report_format>`.
 9. **Summary**: End with counts.
 

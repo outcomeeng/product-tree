@@ -43,7 +43,7 @@ ERROR_PREFIX = "error: coherence scope resolution failed"
 def _load_changeset_scope() -> ModuleType:
     """Load the sibling `changeset_scope` module via the co-location convention.
 
-    The module lives at `plugins/spec-tree/skills/scope-changeset/scripts/
+    The module lives at `plugins/product-tree/skills/scope-changeset/scripts/
     changeset_scope.py`, resolved relative to this script so no path is
     hard-coded in agent prose. Cached in `sys.modules` so repeated loads in one
     process reuse the same module object.

@@ -2,32 +2,33 @@
 name: audit-specs
 description: >-
   Spec-node audit methodology — judges one output or variant spec against the
-  node-spec form, covering section structure, atemporal voice, and per-assertion
-  tag fitness.
+  node-spec form, covering section structure, atemporal voice, and per-row
+  heading fitness.
 argument-hint: "<node-spec-file-path>"
 allowed-tools: Read, Grep, Glob, Skill, Bash(git branch --show-current:*), Bash(git merge-base:*), Bash(git diff:*)
 ---
 
 <objective>
 
-A verdict on one output or variant spec, including prior enabler/outcome forms — APPROVED or REJECTED, with findings on touched text naming the section or assertion, rule, and evidence for section structure, atemporal voice, or declaration form and tag fitness, and every other finding returned as `FILED`.
+A verdict on one output or variant spec, including prior enabler/outcome forms, against the node-spec form — APPROVED or REJECTED, with findings on touched text naming the section or row, rule, and evidence for section structure, atemporal voice, or heading fitness, and every other finding returned as `filed`.
 
 </objective>
 
 <constraints>
 
-**VERIFICATION TYPE MUST FIT THE CLAIM.**
+**THE GROUP HEADING NAMES THE VERIFICATION TYPE.**
 
-The canonical template distinguishes untagged authoring declarations directly under `## Assertions` from routed assertions. Drafts may coexist with routed subsections and receive all applicable declaration-quality checks without missing-tag or missing-heading findings. For routed assertions, apply the foundation's tag and malleability rules. `/verify` selects the verification type; after test is selected, `/test` selects the test assertion type. Two checks decide selected-tag fitness:
+Every row under `## Assertions` stands under a group heading that names its verification type: `Test.Scenario`, `Test.Mapping: <slug>`, `Test.Conformance`, `Test.Property`, `Test.Compliance`, `Evaluate: <slug>`, `Probe`, or `Audit`. Read each heading as the verification type of every row under it: `### Audit: messages` heads audit rows, and `### Test.Compliance: capture` heads compliance tests. A row carries no tag, because its heading names its type and its leading slug is its one name. A tag on a row, such as `([audit])`, is an `invalid-tag` finding, and so is a slug that repeats within the spec. A row under no group heading, or under a heading that names no verification type, is a `heading-mismatch` finding.
 
-- Under a `[test]` tag, the assertion type (scenario, mapping, conformance, property, compliance) fits the claim's quantifier. A universal claim (ALWAYS / NEVER / "for all" / "for every" / "no input") is never `scenario`, because a scenario proves one case and cannot establish a claim about every case; `scenario` fits only a single existential interaction.
-- The tag is reachable for the claim's subject. A claim whose subject is the content of an authored prose or documentation artifact — text the product authors and maintains in a document, not executable behavior — is never `[test]`. Behavioral evidence cannot verify it: the only evidence available reads the authored text and asserts on it, which proves the prose was authored, not that code behaves — whether the read is direct or laundered through test infrastructure. Such a claim's tag is `[eval]` or `[audit]`.
+**THE ROW'S CLAIM FITS THE TYPE ITS HEADING NAMES.**
 
-A required tag missing from a routed assertion, an unsupported bare mechanism tag, a duplicate tag, an assertion type the `/test` router would not produce, or `[test]` on a prose-content claim is a finding. Declaration approval establishes no evidence completeness, implementation correctness, or Passing state for untagged claims.
+The verification-type standard selects the verification type, and after test is selected, the test assertion-type standard selects the assertion type; Step 1 loads both. Three checks decide heading fitness:
 
-**HEADINGS DESCRIBE CLAIM SHAPE.**
+- Under a `Test.` heading, the assertion type the heading names fits the claim's quantifier. A universal claim (ALWAYS / NEVER / "for all" / "for every" / "no input") never stands under `Test.Scenario`, because a scenario proves one case and cannot establish a claim about every case; that is an `evidence-type-mismatch` finding. A `Given … When … Then …` row is one existential interaction and stands under `Test.Scenario`; under any other `Test.` heading it is a `heading-mismatch` finding. Judge against the `/test` router without relitigating a choice it leaves open between equally valid types.
+- A claim whose subject is the content of an authored prose or documentation artifact — text the product authors and maintains in a document, not executable behavior — never stands under a `Test.` heading. Behavioral evidence cannot verify it: the only evidence available reads the authored text and asserts on it, which proves the prose was authored, not that code behaves — whether the read is direct or laundered through test infrastructure. Such a claim is a `prose-coupling` finding; its verification belongs under `Evaluate` or `Audit`.
+- A row's slug links an artifact only in the directory its heading's type names: `tests/` under a `Test.` heading, `evals/` under `Evaluate`, and `probes/` under `Probe`. An `Audit` row links no artifact. A row whose evidence does not exist yet stands with its plain slug and draws no finding. Any other link is a `slug-link-mismatch` finding.
 
-The headings under `## Assertions` group claims by shape independently of verification type. `### Scenarios` holds specific existential interactions. `### Mappings`, `### Conformance`, `### Properties`, and `### Compliance` hold their corresponding universal claim shapes. Classify the assertion text before considering its tag: a `Given … when … then …` assertion is an existential scenario under every verification type and is mismatched under `### Compliance`; an `ALWAYS:` or `NEVER:` assertion is universal and belongs under `### Compliance` unless its content establishes a mapping, conformance rule, or property. A universal ALWAYS/NEVER rule remains under `### Compliance` when its verification type is `[audit]` or `[eval]`; the heading does not assign the test-only compliance assertion type. A verification-type heading such as `### Test`, `### Eval`, or `### Audit` is outside the node-template shape and is a `heading-mismatch` finding.
+Declaration approval establishes no evidence completeness, implementation correctness, or Passing state for a row whose slug links no evidence.
 
 **ATEMPORAL VOICE.**
 
@@ -39,13 +40,13 @@ A node states product truth. "The status rollup reports failing when any child f
 
 **ARTIFACT BOUNDARY.**
 
-Decision-record form (ADR/PDR) is audited by `/audit-adr` and `/audit-pdr`; test-evidence quality is audited by `/audit-tests`. This audit checks the node spec's own form, not its tests or its decisions.
+Decision-record form (ADR/PDR) is audited by `/audit-adr` and `/audit-pdr`; test-evidence quality is audited by `/audit-tests`. This audit checks the node spec's own form, not its tests or its decisions. NEVER classify a node's content as architecture-versus-product-behavior — that classification is the decision-record audits' concern.
 
 - NEVER modify the node spec under audit or any other file — this audit produces a verdict, never a fix or a commit.
-- ALWAYS judge each assertion's verification type against `/verify` and each test assertion type against `/test` — never accept a present tag as valid by its mere presence.
-- ALWAYS name the section or assertion, the violated rule, and the evidence in every REJECT finding.
+- ALWAYS judge each row's heading against the standards Step 1 loads — never accept a heading as fitting by its mere presence.
+- ALWAYS name the section or row, the violated rule, and the evidence in every `blocking` finding.
 - NEVER issue a finding the cited rule does not support — drop an unbacked finding rather than reject the node for it.
-- NEVER reject on text the changeset leaves unchanged and does not invalidate — return that finding as `FILED`, and NEVER raise a recorded finding's severity or let a `FILED` finding start to reject unless the run names a changed basis. `${CLAUDE_SKILL_DIR}/references/touched-text.md` defines touched text, the finding key, and the `FILED` form.
+- NEVER reject on text the changeset leaves unchanged and does not invalidate — return that finding as `filed`, and NEVER raise a recorded finding's severity or let a `filed` finding start to reject unless the run names a changed basis. `${CLAUDE_SKILL_DIR}/references/touched-text.md` defines touched text, the finding key, and the `filed` form; `${CLAUDE_SKILL_DIR}/references/rule-catalog.md` defines the rule identifiers.
 
 </constraints>
 
@@ -55,9 +56,13 @@ Decision-record form (ADR/PDR) is audited by `/audit-adr` and `/audit-pdr`; test
 
 **Step 1: Load context**
 
-Bind the required node-spec path, preserving spaces within it: `$ARGUMENTS` supplies it when that argument is non-empty; when it is empty, the path is the one the request text carries, and the empty substitution binds nothing. If the request carries no path, run `git branch --show-current` for metadata and emit the `<verdict_format>` JSON with `target: ""`, `overall: "REJECTED"`, and all three property rows marked `FAIL`. Each row carries a `missing-target` finding with severity `REJECT`, location `input`, evidence naming the empty input, and a message naming the required node-spec path. Stop before context loading or artifact inspection.
+Bind the required node-spec path, preserving spaces within it: `$ARGUMENTS` supplies it when that argument is non-empty; when it is empty, the path is the one the request text carries, and the empty substitution binds nothing. If the request carries no path, run `git branch --show-current` for metadata and emit the `<verdict_format>` JSON with `target: ""`, `overall: "REJECTED"`, and all three property rows marked `FAIL`. Each row carries a `missing-target` finding with severity `blocking`, unit `input`, locations `["input"]`, `observed` naming the empty input, and `expected` and `message` naming the required node-spec path. Stop before context loading or artifact inspection.
 
-Invoke `/understand` when the live `<SPEC_TREE_FOUNDATION>` marker is absent or lacks `Template root`, then invoke `/contextualize` on the directory containing the node spec. Read the kind's canonical template beneath that marker's resolved absolute template directory; derive current openings, front matter, and tag forms from it. For a prior enabler/outcome artifact, apply the prior grammar the foundation admits. Reject a product target as `unsupported-target`: product specs carry no assertions and belong to review. Run `git branch --show-current` for metadata. Do not proceed without the foundation, context, and required template; report an unavailable template as `template-missing`.
+Use skill `product-tree:understand` when the live `<PRODUCT_TREE_FOUNDATION>` marker is absent or lacks `Template root`. Read the kind's canonical template beneath that marker's resolved absolute template directory; derive current openings and front matter from it. For a prior enabler/outcome artifact, apply the prior grammar the foundation admits. Reject a product target as `unsupported-target`: product documents carry no assertions and belong to review. Report an unavailable template as `template-missing`.
+
+Before any audit phase, load read-only, at the snapshot the checkout holds, the complete Walk to the target spec node as the work: every ancestor spec from the root; at each level along the path, every sibling spec and each Decision Record indexed below the child the path continues through; every `ISSUES.md` along the path; the published contracts of the target's immediate children; the target's own Decision Records and spec, its Knowledge `index.md`, and its Outcome record. Then load, once, each decision a loaded spec or decision cites from another subtree. Run no command that fetches, rebases, or moves the checkout, so the audit changes no checkout state.
+
+Use skill `product-tree:verify` for the verification-type standard and use skill `product-tree:test` for the test assertion-type standard that Step 5 applies; read them as standards and run no authoring step either skill describes. Run `git branch --show-current` for metadata. Do not proceed without the foundation, the loaded Walk, and the required template.
 
 </step>
 
@@ -65,7 +70,7 @@ Invoke `/understand` when the live `<SPEC_TREE_FOUNDATION>` marker is absent or 
 
 **Step 2: Read the node**
 
-Read the node spec. Identify its kind, opening, required front matter, `## Assertions` section, and each assertion's placement and optional tag. Current output kinds use their canonical template's opening; a variant uses its parent's kind. Prior enabler/outcome openings retain their admitted three-clause forms.
+Read the node spec. Identify its kind, opening, required front matter, `## Assertions` section, each group heading, and each row's leading slug, link, and claim. Current output kinds use their canonical template's opening; a variant uses its parent's kind. Prior enabler/outcome openings retain their admitted three-clause forms.
 
 Resolve the touched text of the node spec as `${CLAUDE_SKILL_DIR}/references/touched-text.md` states, so Steps 3 to 5 can classify each finding.
 
@@ -77,11 +82,11 @@ Resolve the touched text of the node spec as `${CLAUDE_SKILL_DIR}/references/tou
 
 Verify three structural properties:
 
-1. The opening and required front matter match the canonical kind template. Prior enablers retain `PROVIDES … SO THAT … CAN …`; prior outcomes retain `WE BELIEVE THAT … WILL … CONTRIBUTING TO …`. A missing required opening clause is `malformed-kind-statement`; missing required front matter is `missing-frontmatter`.
-2. An `## Assertions` section contains at least one assertion. Specific untagged declarations may appear directly under it without a heading. Tagged assertions require the template's routed grouping. An empty assertion section is `missing-assertions`.
-3. Each claim-shape heading (`### Scenarios`, `### Mappings`, `### Conformance`, `### Properties`, `### Compliance`) holds at least one assertion, and every assertion under it has the heading's claim shape independently of its verification-type tag. Classify explicit forms first: `Given … when … then …` is a scenario and belongs only under `### Scenarios`; `ALWAYS:` and `NEVER:` are universal and belong under `### Compliance` unless their content establishes a mapping, conformance rule, or property. A `### Scenarios` heading whose assertions are universal is mismatched; a `### Compliance` heading whose assertions are universal remains valid with `[test]`, `[eval]`, or `[audit]`; a `### Compliance` heading containing a `Given … when … then …` assertion is mismatched; and a verification-type heading such as `### Audit` is unsupported.
+1. The opening and required front matter match the canonical kind template. Prior enablers retain `PROVIDES … SO THAT … CAN …`; prior outcomes retain `WE BELIEVE THAT … WILL … CONTRIBUTING TO …`. A missing or malformed opening clause is `malformed-kind-statement`; missing required front matter is `missing-frontmatter`.
+2. An `## Assertions` section contains at least one row. An empty assertion section is `missing-assertions`.
+3. Every row stands under a group heading that names its verification type, from the set `<constraints>` lists, and every group heading holds at least one row.
 
-**No kind statement or no `## Assertions` section → REJECT — "missing-section." A kind statement that differs from its template → REJECT — "malformed-kind-statement." An empty, unsupported, or claim-mismatched heading → REJECT — "heading-mismatch." A draft assertion's absent heading is valid.**
+**No kind statement or no `## Assertions` section → `blocking` — "missing-section." A kind statement that differs from its template → `blocking` — "malformed-kind-statement." A row under no group heading, a heading that names no verification type, or an empty group → `blocking` — "heading-mismatch."**
 
 </step>
 
@@ -91,27 +96,29 @@ Verify three structural properties:
 
 Check EVERY section for temporal language:
 
-| Temporal (REJECT)                     | Atemporal (correct)                |
+| Temporal (blocking)                   | Atemporal (correct)                |
 | ------------------------------------- | ---------------------------------- |
 | "We added a rollup so failures show"  | "The rollup propagates failures"   |
 | "Currently the parser accepts X"      | "The parser accepts X"             |
 | "After the rewrite, status derives Y" | "Status derives from test results" |
 
-**Any temporal language in any section → REJECT — "temporal-voice."**
+**Any temporal language in any section → `blocking` — "temporal-voice."**
 
 </step>
 
-<step name="audit_tag_fitness">
+<step name="audit_heading_fitness">
 
-**Step 5: Per-assertion tag fitness**
+**Step 5: Per-row heading fitness**
 
-For each assertion under `## Assertions`:
+For each row under `## Assertions`:
 
-1. An untagged assertion directly under `## Assertions` is an authoring declaration; check its specificity and falsifiability without selecting evidence. For routed assertions, apply the foundation's malleability rule and canonical tag forms: test, eval, and probe carry paths; audit carries its rule slug, or the admitted pathless form for a toolchain without slug support. Missing required tags, duplicate or unsupported tags, and path-bearing mechanisms without a path are `invalid-tag`.
-2. Under `[test]`, the assertion type fits the claim's quantifier — apply the quantifier rule from `<constraints>` (a universal is never `scenario`). Reject a type the `/test` router would not produce; do not relitigate a choice the router leaves open between equally valid types.
-3. The tag is reachable for the claim's subject. When the claim's subject is the content of an authored prose or documentation artifact rather than executable behavior, `[test]` is unreachable — its only evidence reads the authored text and asserts on it (directly or through a fixture or harness that exposes or reads the artifact), proving the prose was authored rather than that code behaves. The tag belongs in `[eval]` (a graded judgment over the producer's structured verdict) or `[audit]` (a semantic constraint).
+1. The row carries no tag, and its leading slug repeats nowhere in the spec.
+2. Its claim fits the type its heading names — apply the quantifier rule from `<constraints>`: a universal never stands under `Test.Scenario`, and a `Given … When … Then …` row stands under no other `Test.` heading. Reject an assertion type the test assertion-type standard would not produce; do not relitigate a choice it leaves open.
+3. A claim about authored prose or documentation content stands under no `Test.` heading — apply the prose-coupling rule from `<constraints>`.
+4. Its slug links an artifact only in the directory its heading's type names, and an `Audit` row links none.
+5. Its claim is specific and falsifiable: it names a subject, a condition, and an observation that would violate it.
 
-**A required tag missing from a routed assertion, a duplicate tag, or an unsupported bare mechanism tag → REJECT — "invalid-tag." A `[test]` assertion type that contradicts the claim's quantifier → REJECT — "evidence-type-mismatch." `[test]` on an authored-prose claim → REJECT — "prose-coupling." An unfalsifiable draft → REJECT — "unfalsifiable-assertion."**
+**A tag on a row, or a repeated slug → `blocking` — "invalid-tag." A universal under `Test.Scenario` → `blocking` — "evidence-type-mismatch." A `Given … When … Then …` row under another `Test.` heading → `blocking` — "heading-mismatch." An authored-prose claim under a `Test.` heading → `blocking` — "prose-coupling," remediated to `Evaluate` or `Audit`. A link outside the heading type's directory, or a link on an `Audit` row → `blocking` — "slug-link-mismatch." An unfalsifiable row → `blocking` — "unfalsifiable-assertion."**
 
 </step>
 
@@ -119,7 +126,7 @@ For each assertion under `## Assertions`:
 
 **Step 6: Issue verdict**
 
-Classify every finding per `${CLAUDE_SKILL_DIR}/references/touched-text.md`: a finding on touched text keeps severity `REJECT`; every other finding becomes `FILED`. If any property row holds a `REJECT` finding: REJECTED. Otherwise: APPROVED, whatever `FILED` findings the rows carry.
+Classify every finding per `${CLAUDE_SKILL_DIR}/references/touched-text.md`: a finding on touched text keeps severity `blocking`; every other finding becomes `filed`. If any property row holds a `blocking` finding: REJECTED. Otherwise: APPROVED, whatever `filed` findings the rows carry.
 
 </step>
 
@@ -129,7 +136,7 @@ Classify every finding per `${CLAUDE_SKILL_DIR}/references/touched-text.md`: a f
 
 Emit the verdict as a single JSON object. This JSON is the skill's entire output; never a prose or markdown verdict.
 
-The `overall` is `APPROVED` iff every property row is `PASS`; otherwise it is `REJECTED`. A required property that cannot be evaluated is a `FAIL` row with a `REJECT` finding naming the missing evidence. Findings carry severity `REJECT` for blocking violations on touched text, `FILED` for a finding outside touched text, and `WARNING`/`INFO` otherwise. A `FILED` finding fails no row and additionally carries `key`, `baseRefEvidence`, and `issuesEntry` (`path`, `heading`).
+The `overall` is `APPROVED` iff every property row is `PASS`; otherwise it is `REJECTED`. A row holding only `filed` findings is `PASS`. A required property that cannot be evaluated is a `FAIL` row with a `blocking` finding naming the missing evidence. Findings use the severities `blocking`, for a violation on touched text, which rejects the node, and `filed`, for a finding outside touched text, which fails no row.
 
 ```json
 {
@@ -143,50 +150,52 @@ The `overall` is `APPROVED` iff every property row is `PASS`; otherwise it is `R
       "status": "PASS | FAIL",
       "findings": [
         {
-          "location": "<section or assertion>",
-          "rule": "<violation pattern>",
-          "evidence": "<quoted artifact evidence>",
+          "key": "<node-spec-file-path>:<rule-id>",
+          "rule": "<rule-id>",
+          "severity": "blocking | filed",
+          "locations": ["<section or row>"],
           "message": "<one-line detail>",
-          "severity": "REJECT | FILED | WARNING | INFO"
+          "observed": "<quoted artifact evidence>",
+          "expected": "<what the rule requires>"
         }
       ]
     },
     { "name": "atemporal-voice", "status": "PASS | FAIL", "findings": [] },
-    { "name": "tag-fitness", "status": "PASS | FAIL", "findings": [] }
+    { "name": "heading-fitness", "status": "PASS | FAIL", "findings": [] }
   ],
   "metadata": { "branch": "<branch>" }
 }
 ```
 
-Every finding carries the section or assertion in `location`, the violation pattern in `rule` (`missing-target`, `unsupported-target`, `template-missing`, `missing-frontmatter`, `missing-section`, `missing-assertions`, `malformed-kind-statement`, `heading-mismatch`, `temporal-voice`, `invalid-tag`, `evidence-type-mismatch`, `unfalsifiable-assertion`, or `prose-coupling`), the quoted artifact basis in `evidence`, a one-line `message`, and `severity`. A passing row carries an empty `findings` array or only `FILED` findings.
+Each finding is keyed `<node-spec-file-path>:<rule-id>` and carries `rule` (the `<rule-id>`), `severity`, `locations` (every section or row of the node spec where that rule is violated), `message`, `observed`, and `expected`; a `filed` finding additionally carries `key`, `baseRefEvidence`, and `issuesEntry` (`path`, `heading`). Every `<rule-id>` comes from `${CLAUDE_SKILL_DIR}/references/rule-catalog.md`, and a finding names no identifier outside it.
 
 </verdict_format>
 
 <failure_modes>
 
-**Failure 1: Passed a `[test]` claim about a document's prose**
+**Failure 1: Passed a prose claim under a `Test.` heading**
 
-Claude read an assertion — "the skill body states the three-gate vocabulary ([test])" — and passed it because a `[test]` tag was present and pointed at a file. The only evidence such a claim admits reads the authored body and asserts a substring of it, so it proves the prose was typed, not that code behaves. The tag belongs in `[eval]` or `[audit]`. The coupling is identical whether the test reads the body directly or through a harness constant or reader helper — full-chain, the claim still verifies prose.
+Claude read a row — "the skill body states the three-gate vocabulary" under `### Test.Compliance: body` — and passed it because the row linked a test file. The only evidence such a claim admits reads the authored body and asserts a substring of it, so it proves the prose was typed, not that code behaves. The row belongs under `Evaluate` or `Audit`. The coupling is identical whether the test reads the body directly or through a harness constant or reader helper — full-chain, the claim still verifies prose.
 
-How to avoid: Step 5 check 3 — when the claim's subject is the content of an authored prose or documentation artifact, `[test]` is unreachable. Reject it as "prose-coupling" and remediate to `[eval]` or `[audit]`.
+How to avoid: Step 5 check 3 applies the prose-coupling rule from `<constraints>`; reject the row as "prose-coupling."
 
-**Failure 2: Passed a universal claim tagged `scenario`**
+**Failure 2: Passed a universal claim under `Test.Scenario`**
 
-Claude saw a `### Compliance` assertion — a universal ALWAYS/NEVER claim — tagged `([test](… scenario …))` and passed it because the assertion type named one of the five. A scenario proves one case; it cannot establish a claim about every case, so the assertion ships unverified.
+Claude saw an ALWAYS/NEVER row under `### Test.Scenario: capture` and passed it because the heading named one of the five assertion types. A scenario proves one case; it cannot establish a claim about every case, so the row ships unverified.
 
-How to avoid: Step 5 check 2 verifies the assertion type fits the quantifier. Reject a universal tagged `scenario`, and any type the router would not produce — without relitigating a choice the router leaves open between equally valid types.
+How to avoid: Step 5 check 2 verifies the assertion type fits the quantifier. Reject a universal under `Test.Scenario`, and any type the test assertion-type standard would not produce — without relitigating a choice it leaves open between equally valid types.
 
-**Failure 3: Rejected universal audit rules under `### Compliance`**
+**Failure 3: Rejected an untagged Audit row, or passed a tagged one**
 
-Claude read the evidence node's universal `[audit]` rules under `### Compliance` and rejected them as `heading-mismatch` because audit assertions carry no assertion type. That conflated the heading's claim-shape grouping with the test-only compliance assertion type and contradicted the canonical node templates.
+Claude read the 3.x tag model into a 4.0 spec. It rejected a row under `### Audit: messages` because the row carried no `[audit]` tag, and passed a row that carried `([audit])` because the tag matched the heading. In the 4.0 form the heading alone names the verification type, so the untagged row is correct and the tag is the defect.
 
-How to avoid: Step 3 judges the heading from the claim's quantifier and form independently of its verification-type tag. Keep universal ALWAYS/NEVER rules under `### Compliance` with `[test]`, `[eval]`, or `[audit]`; reject verification-type headings such as `### Audit` instead.
+How to avoid: `<constraints>` reads each group heading as the type of its rows. Step 5 check 1 rejects every tag on a row as `invalid-tag`, and approves an untagged row under any heading that names its type.
 
-**Failure 4: Passed an existential scenario under `### Compliance`**
+**Failure 4: Passed an existential scenario under `Test.Compliance`**
 
-Claude read a `Given … when … then …` assertion under `### Compliance` and approved the node because the assertion carried `[eval]`. The tag described how the verdict was established; it did not change the assertion from a specific existential interaction into a universal rule.
+Claude read a `Given … When … Then …` row under `### Test.Compliance: capture` and approved the node because the heading named a test type. The row is one existential interaction; a compliance test exercises a rule against violating fixtures, so the heading names a type the claim does not fit.
 
-How to avoid: Step 3 classifies explicit assertion form before verification type. Treat every `Given … when … then …` assertion as a scenario and reject it under any heading other than `### Scenarios` with `heading-mismatch`.
+How to avoid: Step 5 check 2 classifies the row's form before accepting its heading. Reject a `Given … When … Then …` row under any `Test.` heading other than `Test.Scenario` with `heading-mismatch`.
 
 </failure_modes>
 
@@ -194,10 +203,10 @@ How to avoid: Step 3 classifies explicit assertion form before verification type
 
 The verdict is sound when:
 
-- Every spec-node rule was judged with none skipped — claim-shape heading structure independent of verification type, atemporal voice, and per-assertion tag fitness (coverage-complete).
-- The verdict states an overall APPROVED/REJECTED, every property row carrying its determination, with no assertion left unevaluated.
-- Each REJECT finding lies on touched text, and every finding outside touched text appears as `FILED` with its key, `baseRefEvidence`, and `issuesEntry`.
-- Each REJECT finding is falsifiable: it names the section or assertion, the violated rule, and the evidence — the malformed kind statement, the empty or mismatched heading, the temporal phrase, the invalid tag, the quantifier-mismatched assertion type, or the prose-coupled `[test]`.
+- Every spec-node rule was judged with none skipped — section structure with every row under a typed group heading, atemporal voice, and per-row heading fitness (coverage-complete).
+- The verdict states an overall APPROVED/REJECTED, every property row carrying its determination, with no row left unevaluated.
+- Each `blocking` finding lies on touched text, and every finding outside touched text appears as `filed` with its key, `baseRefEvidence`, and `issuesEntry`.
+- Each `blocking` finding is falsifiable: it names the section or row, the violated rule, and the evidence — the malformed kind statement, the ungrouped row or mismatched heading, the temporal phrase, the tag or repeated slug, the quantifier-mismatched heading, the prose claim under a `Test.` heading, or the misplaced link.
 - The same node spec yields the same verdict.
 
 </success_criteria>

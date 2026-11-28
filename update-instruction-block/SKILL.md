@@ -1,13 +1,13 @@
 ---
 name: update-instruction-block
 description: >-
-  ALWAYS invoke this skill when manually regenerating, refreshing, or scaffolding the managed Spec Tree instruction surface of a product's two root instruction files, AGENTS.md and its sibling, from the installed spec-tree template, or reconciling a `shared` region that differs between the two files. NEVER hand-edit the router block to a new template version, or hand-merge a `shared` region to reconcile a cross-file difference, without this skill.
+  ALWAYS invoke this skill when manually regenerating, refreshing, or scaffolding the managed Product Tree instruction surface of a product's two root instruction files, AGENTS.md and its sibling, from the installed product-tree template, or reconciling a `shared` region that differs between the two files. NEVER hand-edit the router block to a new template version, or hand-merge a `shared` region to reconcile a cross-file difference, without this skill.
 argument-hint: "[--repo-root <path>] [--languages <csv>]"
 allowed-tools: Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/instruction_block.py":*), Bash(git log:*), Read, Skill, Edit, AskUserQuestion
 ---
 
 <objective>
-Both root harness instruction files — `CLAUDE.md` and `AGENTS.md` — carry a current managed Spec Tree router block first in the file, and every `shared` region is byte-identical across the two files.
+Both root harness instruction files — `CLAUDE.md` and `AGENTS.md` — carry a current managed Product Tree router block first in the file, and every `shared` region is byte-identical across the two files.
 </objective>
 
 <dependencies>
@@ -19,8 +19,8 @@ Both root harness instruction files — `CLAUDE.md` and `AGENTS.md` — carry a 
 <context>
 Each root file is three content kinds, because one repository is worked by both Claude Code and Codex, each harness reads its own root filename, and root instructions survive compaction:
 
-1. A generated **router block**, always first, delimited by an opening `<!-- SPEC-TREE v{version} langs:{list} -->` marker and a closing `<!-- /SPEC-TREE -->`. It carries the product-neutral WHEN-to-invoke routing and a concrete instruction to read the whole file; the body is shared, it renders at the installed template version, the spans that differ by agent harness render per file, and the only per-product variation inside it is the enabled-language list, filtered to the languages the project's own test-file extensions declare. The router is regenerated in full on every update; a re-render overwrites any hand-edit inside it. It carries no per-product command — a product's commands are content the reading agent reaches through the router's read-the-whole-file instruction.
-2. **`shared` regions**, delimited by `<!-- SPEC-TREE:shared {name} -->` and `<!-- /SPEC-TREE:shared {name} -->`, present in both root files under the same name and kept byte-identical. On first encounter the bootstrap pass wraps at most one shared region — the biggest contiguous identical span, only when it exceeds 80% of the larger file. A diverged region is reconciled by whole-side replacement from the more-recently-committed file, never by merging the two bodies.
+1. A generated **router block**, always first, delimited by an opening `<!-- PRODUCT-TREE v{version} langs:{list} -->` marker and a closing `<!-- /PRODUCT-TREE -->`. It carries the product-neutral WHEN-to-invoke routing and a concrete instruction to read the whole file; the body is shared, it renders at the installed template version, the spans that differ by agent harness render per file, and the only per-product variation inside it is the enabled-language list, filtered to the languages the project's own test-file extensions declare. The router is regenerated in full on every update; a re-render overwrites any hand-edit inside it. It carries no per-product command — a product's commands are content reached through the router's read-the-whole-file instruction.
+2. **`shared` regions**, delimited by `<!-- PRODUCT-TREE:shared {name} -->` and `<!-- /PRODUCT-TREE:shared {name} -->`, present in both root files under the same name and kept byte-identical. On first encounter the bootstrap pass wraps at most one shared region — the biggest contiguous identical span, only when it exceeds 80% of the larger file. A diverged region is reconciled by whole-side replacement from the more-recently-committed file, never by merging the two bodies.
 
    First encounter can run one step before that span is measured. A root file whose body names the other root instruction file and stays within an absolute character bound is a **delegation candidate**. Both conditions are facts about the file.
 
@@ -52,7 +52,7 @@ The canonical runtime template is the rendered, delimiter-free file bundled at `
    python3 "${CLAUDE_SKILL_DIR}/scripts/instruction_block.py" --template "${CLAUDE_SKILL_DIR}/templates/instruction-block.md" --repo-root "<repo-root>" <languages-option> --reconcile
    ```
 
-   It takes the git-more-recently-committed side for each diverged region and prints `reconciled: {name}` for each it resolved by recency. It exits non-zero and prints every ambiguity it will not guess. Resolve a reported recency tie first, through its `--from` rerun after the recency writes are committed through `spec-tree:commit-changes`, because every Edit repair dirties a root file and the rerun refuses a dirty file. Then handle every other reported ambiguity in one edit batch, never guessing; that batch covers only the Edit repairs.
+   It takes the git-more-recently-committed side for each diverged region and prints `reconciled: {name}` for each it resolved by recency. It exits non-zero and prints every ambiguity it will not guess. Resolve a reported recency tie first, through its `--from` rerun after the recency writes are committed through `product-tree:commit-changes`, because every Edit repair dirties a root file and the rerun refuses a dirty file. Then handle every other reported ambiguity in one edit batch, never guessing; that batch covers only the Edit repairs.
 
    Every `ambiguous` and `malformed` report starts by reading both root files in full and deriving a recommendation from what they hold. Where a report turns on which side is newer — the recency tie, the one-sided region, and the malformed fence — that reading also inspects the region-touching history with `git log`. The delegating report never does: candidacy is decided from the file's current text alone, so no history can change its recommendation. Then, except for a mutual delegation, which asks nothing and goes straight to its refusal resolution, use `AskUserQuestion` with three choices — the evidence-backed resolution first and labeled `(Recommended)`, the opposing resolution second, and `Pause and inspect` third. A `Pause and inspect` answer ends the run: write nothing further, and report the outstanding ambiguity together with each root file the reconcile already rewrote and the `reconciled:` regions it applied. Apply only the selected resolution; never blend two region bodies. Each report below carries the same shape — what was *detected*, what the evidence *recommends* when it is inconclusive, and what *applying* the choice takes — so read only the report the reconcile named:
 
@@ -63,7 +63,7 @@ The canonical runtime template is the rendered, delimiter-free file bundled at `
      - *Detected* — recency cannot pick a side: the two files' regions carry an identical commit timestamp, or git cannot resolve a commit timestamp for the region's line range in either file.
      - *Recommend* — the side the surrounding independent content already agrees with.
      - *Apply* — rerun the reconcile with the winning side named, so the generator writes the region in the exact byte shape it emits everywhere else rather than reproducing that shape by hand: `python3 "${CLAUDE_SKILL_DIR}/scripts/instruction_block.py" --template "${CLAUDE_SKILL_DIR}/templates/instruction-block.md" --repo-root "<repo-root>" <languages-option> --reconcile --from <claude|codex>`.
-     - *Preconditions* — the rerun reads committed state and refuses a dirty root file, so when the first pass already resolved another diverged region by recency it left the root files dirty. Use skill `spec-tree:commit-changes`. Commit those writes through it first — never a raw `git commit`, which this skill grants no tool for — or the rerun reports `dirty: {file}` and applies nothing. And `--from` selects the named side for *every* diverged region in the pass, not only the tied one, so run it only when the operator's choice is correct for all of them; otherwise commit the recency-resolved regions first and rerun `--from` against the tie alone. When two or more tied regions need different winners, no single `--from` run serves them: report each tie with the side the operator chose, apply none, and stop for the operator to settle the regions one at a time; the stop report names each root file the reconcile already rewrote and the `reconciled:` regions it applied.
+     - *Preconditions* — the rerun reads committed state and refuses a dirty root file, so when the first pass already resolved another diverged region by recency it left the root files dirty. Use skill `product-tree:commit-changes`. Commit those writes through it first — never a raw `git commit`, which this skill grants no tool for — or the rerun reports `dirty: {file}` and applies nothing. And `--from` selects the named side for *every* diverged region in the pass, not only the tied one, so run it only when the operator's choice is correct for all of them; otherwise commit the recency-resolved regions first and rerun `--from` against the tie alone. When two or more tied regions need different winners, no single `--from` run serves them: report each tie with the side the operator chose, apply none, and stop for the operator to settle the regions one at a time; the stop report names each root file the reconcile already rewrote and the `reconciled:` regions it applied.
    - **`ambiguous (one-sided): {name}`**
      - *Detected* — a `shared` region is present in one file but not the other.
      - *Recommend* — preserve the existing region by adding the same complete fenced body to the file that lacks it.
@@ -97,7 +97,7 @@ The canonical runtime template is the rendered, delimiter-free file bundled at `
 
 <examples>
 
-**Stale router regenerated.** Before, `CLAUDE.md` and `AGENTS.md` carry a router version lower than the installed template version and both files share `<!-- SPEC-TREE:shared commands -->`. The opening check prints `stale`, reconcile prints no ambiguity, write replaces both router blocks, and the closing check prints:
+**Stale router regenerated.** Before, `CLAUDE.md` and `AGENTS.md` carry a router version lower than the installed template version and both files share `<!-- PRODUCT-TREE:shared commands -->`. The opening check prints `stale`, reconcile prints no ambiguity, write replaces both router blocks, and the closing check prints:
 
 ```text
 current
@@ -133,10 +133,10 @@ Whole-side replacement is what that last sentence rules out. Given these two `co
 
 ```text
 CLAUDE.md                           AGENTS.md
-<!-- SPEC-TREE:shared commands -->  <!-- SPEC-TREE:shared commands -->
+<!-- PRODUCT-TREE:shared commands -->  <!-- PRODUCT-TREE:shared commands -->
 - build: make all                   - build: make release
 - test: make check                  - lint: make lint
-<!-- /SPEC-TREE:shared commands --> <!-- /SPEC-TREE:shared commands -->
+<!-- /PRODUCT-TREE:shared commands --> <!-- /PRODUCT-TREE:shared commands -->
 ```
 
 the winning side's body replaces the losing side's entirely, so both files end with `- build: make all` and `- test: make check`. A merged body carrying `- build: make all`, `- test: make check`, and `- lint: make lint` is the blend this skill never produces — the losing side's `lint` line is dropped, not preserved.
@@ -158,7 +158,7 @@ the winning side's body replaces the losing side's entirely, so both files end w
 - NEVER write only one of the two root instruction files — `CLAUDE.md` and `AGENTS.md` are updated together, and symlinked root instruction files are replaced by regular file copies.
 - NEVER preserve retired generated instruction files under `spx/` after regeneration — the root managed surface is the canonical instruction surface.
 - NEVER hand-merge a router block or update it by editing — re-render is the update mechanism; comparing a written block with the no-verb render is verification, not an update.
-- NEVER substitute a product-specific string into the router block — the block carries template content, language filtering, per-harness spans, and the read-the-whole-file instruction only; a product's commands are content the reading agent reaches, not data the router resolves.
+- NEVER substitute a product-specific string into the router block — the block carries template content, language filtering, per-harness spans, and the read-the-whole-file instruction only; a product's commands are content reached by reading the file, not data the router resolves.
 - NEVER merge the two bodies of a diverged `shared` region — the reconcile or operator-selected edit replaces the losing side's region whole from the winning side; a recency tie is resolved through one whole-side replacement, never a hand-blend.
 - NEVER copy the template into another skill — `${CLAUDE_SKILL_DIR}/templates/instruction-block.md` is its single owned location.
 - NEVER pass an authored build template carrying unresolved delimiters to the generator — runtime generation consumes the rendered, delimiter-free template bundled with the installed skill, and rejects unresolved delimiters before writing.

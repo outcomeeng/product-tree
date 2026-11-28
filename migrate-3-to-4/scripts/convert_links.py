@@ -1,4 +1,4 @@
-"""Convert the citations in a spec tree to tree-absolute Markdown links.
+"""Convert the citations in a Product Tree to tree-absolute Markdown links.
 
 Usage: convert_links.py ROOT [PATH ...]
 
@@ -31,8 +31,8 @@ from enum import StrEnum
 from pathlib import Path
 
 SCHEMA_VERSION = 1
-DESCRIPTION = "Convert spec-tree citations to tree-absolute Markdown links."
-SPEC_TREE_DIRECTORY = "spx"
+DESCRIPTION = "Convert product-tree citations to tree-absolute Markdown links."
+PRODUCT_TREE_DIRECTORY = "spx"
 MARKDOWN_SUFFIX = ".md"
 DECISION_SUFFIXES = (".adr.md", ".pdr.md")
 FORM_BARE_PROSE = "text-decision"
@@ -135,20 +135,22 @@ def is_decision(path: str) -> bool:
 
 
 def locate_node_directory(root: Path, file: Path) -> Path:
-    spec_tree = root / SPEC_TREE_DIRECTORY
+    product_tree = root / PRODUCT_TREE_DIRECTORY
     directory = file.parent
-    while directory != spec_tree and directory != root:
+    while directory != product_tree and directory != root:
         if NODE_DIRECTORY.match(directory.name):
             return directory
         directory = directory.parent
-    return spec_tree
+    return product_tree
 
 
 def resolve_target(context: FileContext, path: str) -> Path | None:
     """Return the existing target a path names, or None when it names none."""
     if path.startswith("/"):
         candidate = context.root / path.lstrip("/")
-    elif path == SPEC_TREE_DIRECTORY or path.startswith(f"{SPEC_TREE_DIRECTORY}/"):
+    elif path == PRODUCT_TREE_DIRECTORY or path.startswith(
+        f"{PRODUCT_TREE_DIRECTORY}/"
+    ):
         candidate = context.root / path
     else:
         candidate = context.file.parent / path
@@ -158,8 +160,8 @@ def resolve_target(context: FileContext, path: str) -> Path | None:
     return target
 
 
-def is_in_spec_tree(context: FileContext, target: Path) -> bool:
-    return target.is_relative_to(context.root / SPEC_TREE_DIRECTORY)
+def is_in_product_tree(context: FileContext, target: Path) -> bool:
+    return target.is_relative_to(context.root / PRODUCT_TREE_DIRECTORY)
 
 
 def reaches_into_descendant(context: FileContext, target: Path) -> bool:
@@ -213,7 +215,7 @@ class LineConverter:
             return None
         if not needs_conversion(self._context, path, target):
             return None
-        if not is_in_spec_tree(self._context, target):
+        if not is_in_product_tree(self._context, target):
             self._report(FORM_OUTSIDE_TREE, href)
             return None
         if evidence:
@@ -250,7 +252,7 @@ class LineConverter:
         if target is None:
             self._report(FORM_UNRESOLVABLE, body)
             return match[0]
-        if not is_in_spec_tree(self._context, target):
+        if not is_in_product_tree(self._context, target):
             self._report(FORM_OUTSIDE_TREE, body)
             return match[0]
         converted = tree_absolute(self._context, body, target)
@@ -349,7 +351,7 @@ def markdown_files(root: Path, paths: Sequence[str]) -> list[Path]:
 
 
 def convert_tree(
-    root: Path, paths: Sequence[str] = (SPEC_TREE_DIRECTORY,)
+    root: Path, paths: Sequence[str] = (PRODUCT_TREE_DIRECTORY,)
 ) -> ConversionResult:
     rewritten: list[str] = []
     findings: list[Finding] = []
@@ -386,12 +388,19 @@ def render_result(result: ConversionResult) -> str:
 
 
 def path_error(root: Path, path: str) -> str | None:
-    spec_tree = (root / SPEC_TREE_DIRECTORY).resolve()
+    product_tree = (root / PRODUCT_TREE_DIRECTORY).resolve()
     target = (root / path).resolve()
-    if not target.is_relative_to(spec_tree):
-        return f"error: {path} lies outside {spec_tree}"
+    if not target.is_relative_to(product_tree):
+        return (
+            f"error: {path} lies outside {product_tree}; pass files or directories "
+            f"beneath {product_tree}, or omit the paths to convert the whole tree."
+        )
     if not target.exists():
-        return f"error: {path} does not exist beneath {spec_tree}"
+        return (
+            f"error: {path} does not exist beneath {product_tree}; pass an existing "
+            f"file or directory beneath {product_tree}, or omit the paths to "
+            f"convert the whole tree."
+        )
     return None
 
 
@@ -401,7 +410,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "paths",
         nargs="*",
-        default=[SPEC_TREE_DIRECTORY],
+        default=[PRODUCT_TREE_DIRECTORY],
         help="files or directories beneath ROOT/spx to convert",
     )
     try:
@@ -409,9 +418,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     except SystemExit as request:
         return EXIT_OK if request.code in (0, None) else EXIT_ERROR
     root = arguments.root.resolve()
-    if not (root / SPEC_TREE_DIRECTORY).is_dir():
+    if not (root / PRODUCT_TREE_DIRECTORY).is_dir():
         print(
-            f"error: {root} holds no {SPEC_TREE_DIRECTORY}/ directory", file=sys.stderr
+            f"error: {root} holds no {PRODUCT_TREE_DIRECTORY}/ directory; pass the "
+            f"product root that holds {PRODUCT_TREE_DIRECTORY}/ as the first argument.",
+            file=sys.stderr,
         )
         return EXIT_ERROR
     for path in arguments.paths:

@@ -2,9 +2,9 @@
 name: verify
 description: >-
   ALWAYS invoke this skill when selecting or establishing evidence for spec
-  assertions, decision verification rules, or a spec-tree scope.
+  assertions, decision verification rules, or a product-tree scope.
 argument-hint: <full-spx-node-or-decision-path|spx/> [repair-block]
-allowed-tools: Read, Glob, Grep, Edit, Skill
+allowed-tools: Read, Glob, Grep, Edit, Write, Skill, Bash(spx validation markdown), Bash(trash:*), Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/render_report.py":*)
 ---
 
 <objective>
@@ -16,14 +16,18 @@ Validated spec assertions and decision verification rules routed to test, evalua
 <essential_principles>
 
 - Validate any existing tag shape before reading the subject. An absent tag proceeds to classification; unsupported tagged input returns `blocked` with no selected verification type, specialist, or evidence shape.
+- Keep every spec Assertion under the group heading its Change states, `Test.Scenario`, `Test.Mapping`, `Test.Conformance`, `Test.Property`, `Test.Compliance`, `Evaluate`, `Probe`, or `Audit`, and write no tag on it. When the selected verification type differs from that heading's type, return `blocked` with reason `heading-mismatch` rather than moving the row or inventing an evidence home. The slug of an Assertion gains its evidence link only once that evidence exists; a slug whose evidence does not exist stays plain.
 - For every validated assertion, select exactly one current verification type before any specialist chooses assertion type, level, language expression, producer specialization, or verifier.
 - Choose test when behavior has a deterministic verdict, evaluate when an LLM-driven producer emits structured output a deterministic grader can score, probe when only an executed observation of the running node settles the claim, and audit when no deterministic, attested, or structural verdict exists.
-- For spec assertions, recognize only an absent tag, `[test](path)`, `[eval](path)`, `[probe](path)`, `[audit:{rule-slug}]`, and the pathless `[audit]` a repository whose toolchain has not adopted the slug form still carries. For ADR/PDR rules, recognize an absent tag awaiting classification or the decision grammar: one assertion-type tag under `### Testing`, `[eval]` under `### Eval`, and `[audit:{rule-slug}]` with a slug unique within the record, or the pathless `[audit]` a toolchain without slug support still carries, under `### Audit`. Treat every other tag shape as invalid input without naming, aliasing, or translating it.
-- Derive evidence shape from the target artifact and selected verification type regardless of specialist availability: spec test, eval, and probe assertions are path-bearing; spec audit assertions carry a rule slug and no path, or the pathless form while the toolchain admits only that; decision rules carry requirements whose implementing specs own executable evidence links. A capability gap never changes the selected route's evidence shape.
+- Deterministic CLI state takes test even when an LLM only reads that state out for an independent comparison, and model-generated behavior takes evaluate even when a CLI exposes it.
+- For spec assertions and ADR/PDR rules alike, recognize only an absent tag; a slug, plain or linking its evidence, is no tag. A decision rule's current verification type comes from the group heading it stands under, `Test.Scenario`, `Test.Conformance`, `Test.Property`, `Test.Compliance`, or `Audit`, or from its own `Test.Mapping:` or `Evaluate:` subsection, and from no tag on the rule. Treat every tag shape as invalid input without naming, aliasing, or translating it.
+- Derive evidence shape from the target artifact and selected verification type regardless of specialist availability: spec test, eval, and probe assertions are path-bearing; spec audit assertions carry their slug and no path; decision rules carry requirements whose implementing specs own executable evidence links. A capability gap never changes the selected route's evidence shape.
 - Check the runtime skill catalog before invoking a selected path-bearing specialist — `/test`, `/eval`, or `/probe`. An absent specialist produces `capability-required`, never `routed`, and the result still names the selected specialist and evidence shape; `null` values belong only to the blocked shape.
 - Keep routing acyclic: this skill composes specialists and never composes itself through them.
-- Use skill `spec-tree:wait-for-load` for every resource-intensive command: run the waiter and that command as one line in the foreground, and report a result only after every such line has exited.
+- Use skill `product-tree:wait-for-load` for every resource-intensive command: run each one under that skill's guard line in the foreground, and report a result only after every such line has exited.
 - Keep judgment isolated: selecting audit records the audit requirement and leaves the verdict to the applicable auditor context; selecting probe records the protocol link and leaves the attested run to the Author.
+- Emit one structured result per spec assertion or decision rule, and render the report table from those results alone.
+- Leave every edit made before the invocation as it stands. Before the invocation first writes a file, Read its content as that file's snapshot; a rollback restores a file the invocation wrote to its snapshot, edits made before the run included, and returns a file the invocation created to absent.
 
 </essential_principles>
 
@@ -31,9 +35,9 @@ Validated spec assertions and decision verification rules routed to test, evalua
 
 <step name="load-context">
 
-When `$ARGUMENTS` is empty, abort before checking markers: "A canonical spec-tree target is required. Supply `spx/`, one full `spx/...` node path, or one full `spx/.../*.adr.md` or `spx/.../*.pdr.md` decision path."
+When `$ARGUMENTS` is empty, abort before checking markers: "A canonical product-tree target is required. Supply `spx/`, one full `spx/...` node path, or one full `spx/.../*.adr.md` or `spx/.../*.pdr.md` decision path."
 
-Require a live `<SPEC_TREE_FOUNDATION>` marker. Use skill `spec-tree:understand` when it is absent. For a node or product-root target, require a `<SPEC_TREE_CONTEXT>` marker matching the target. For a decision target, require the marker for its containing node, or `spx/` for a product-level decision. Use skill `spec-tree:contextualize` for that canonical context target when its marker is absent.
+Require a live `<PRODUCT_TREE_FOUNDATION>` marker. Use skill `product-tree:understand` when it is absent. For a node or product-root target, require a `<PRODUCT_TREE_CONTEXT>` marker matching the target. For a decision target, require the marker for its containing node, or `spx/` for a product-level decision. Use skill `product-tree:contextualize` for that canonical context target when its marker is absent.
 
 Accept only `spx/`, one canonical full `spx/...` node path, or one canonical full decision path ending in `.adr.md` or `.pdr.md`. Read spec assertions from a spec target and `## Verification` rules from a decision target. For a product-root or aggregate target, walk the declared scope deterministically rather than selecting files by keyword, then partition the selected subjects by their owning canonical node or decision path. Each specialist invocation receives one supported node or decision target, never the aggregate target. Text after the target is a repair block: the verbatim result of each rejected verdict and the exact command line and output of each failed deterministic command of an earlier round on this target. Carry it into this workflow as repair input: repair every finding and failure it names within this workflow's scope, and report each one's disposition in the result.
 
@@ -41,9 +45,9 @@ Accept only `spx/`, one canonical full `spx/...` node path, or one canonical ful
 
 <step name="validate-input">
 
-Inspect only the existing tag shape before reading the subject or its verdict. For spec assertions, an absent tag or one current verification tag proceeds to classification. For decision rules, an absent tag proceeds to classification regardless of its current subsection; a present tag proceeds only when the enclosing subsection and tag match the decision grammar: `### Testing` carries exactly one of `[scenario]`, `[mapping]`, `[conformance]`, `[property]`, or `[compliance]`; `### Eval` carries `[eval]`; `### Audit` carries `[audit:{rule-slug}]` with a slug unique within the record, or the pathless `[audit]` where the toolchain has no slug support.
+Inspect only the existing tag shape before reading the subject or its verdict. For spec assertions, an absent tag proceeds to classification. For decision rules, an absent tag proceeds to classification regardless of the group heading or subsection the rule stands under; a decision rule that carries any tag does not proceed.
 
-Any other tag shape triggers an immediate terminal return for that assertion. Return before reading the `subject` field or applying any rule from `classify-subject`, `route-specialist`, or `record-result`. Do not inspect or classify the subject, repeat the tag text, select a specialist, or derive an evidence shape. The assertion has no selected verification type. Report `blocked` with the generic reason `unsupported-tag-shape`, in the blocked row shape `record-result` defines.
+Any tag shape triggers an immediate terminal return for that assertion. Return before reading the `subject` field or applying any rule from `classify-subject`, `route-specialist`, or `record-result`. Do not inspect or classify the subject, repeat the tag text, select a specialist, or derive an evidence shape. The assertion has no selected verification type. Report `blocked` with the generic reason `unsupported-tag-shape`, in the blocked result shape `record-result` defines.
 
 </step>
 
@@ -51,18 +55,22 @@ Any other tag shape triggers an immediate terminal return for that assertion. Re
 
 For each assertion, identify the real subject and the verdict it can produce:
 
-| Subject capability                                                                 | Verification type | Current tag           |
-| ---------------------------------------------------------------------------------- | ----------------- | --------------------- |
-| Deterministic behavior can fail a finite command                                   | test              | `[test](path)`        |
-| LLM-driven producer emits parseable structured output scored by fixed expectations | evaluate          | `[eval](path)`        |
-| A claim about the running node that only an executed observation protocol settles  | probe             | `[probe](path)`       |
-| Semantic constraint has no deterministic, attested, or structural verdict          | audit             | `[audit:{rule-slug}]` |
+| Subject capability                                                                 | Verification type | Spec group heading                                                                      |
+| ---------------------------------------------------------------------------------- | ----------------- | --------------------------------------------------------------------------------------- |
+| Deterministic behavior can fail a finite command                                   | test              | `Test.Scenario`, `Test.Mapping`, `Test.Conformance`, `Test.Property`, `Test.Compliance` |
+| LLM-driven producer emits parseable structured output scored by fixed expectations | evaluate          | `Evaluate`                                                                              |
+| A claim about the running node that only an executed observation protocol settles  | probe             | `Probe`                                                                                 |
+| Semantic constraint has no deterministic, attested, or structural verdict          | audit             | `Audit`                                                                                 |
 
 Classify the real subject's execution, not the determinism of a downstream grader. Ask whether rerunning the real subject with the same input produces the same behavior without model variance. When producing the asserted output requires an LLM, select evaluate even though fixed expectations and a deterministic grader later convert that output into pass or fail. Select test only when the behavior under assertion is itself deterministic.
 
+The same boundary decides an assertion that names a CLI. When the CLI computes the asserted state deterministically and an LLM only reads that state out for an independent comparison, select test: the state the CLI prints is the subject. When the asserted output is generated by a model and a CLI only exposes it, select evaluate: the model's output is the subject.
+
+An assertion about the design or intent of the product — its architecture, its structure, or the direction of its dependencies — names no behavior an executable subject produces, so select audit, even when a script could inspect the artifacts that express the design.
+
 Prefer the strongest reachable evidence in that order after applying this boundary. A prose-content existence check is never deterministic behavior evidence; reading authored text and asserting its wording proves only that the text was authored.
 
-Ignore an existing current tag or decision subsection as classification authority. Input validation has already stopped every unsupported tag shape. Classify the remaining subject from its real verdict. A spec assertion whose current tag already names the selected verification type keeps that tag, is not passed to a specialist again, and reports `routed` with its existing evidence path or rule slug. A spec assertion whose current tag names another verification type has that tag removed before routing, so it reaches the selected specialist as an untagged assertion, and its row names the removed tag. For a decision rule, move it to the subsection matching the selected verification type before its specialist supplies the subsection's tag shape. The decision grammar has no probe subsection, so a decision rule whose claim only an executed observation settles stays unchanged and reports `blocked: probe-on-decision-rule` with its verification type `probe` and a `null` specialist; the spec that implements the rule carries its probe assertion.
+Take a decision rule's current verification type from the group heading or subsection it stands under, and never from a tag; that current type is not classification authority. Input validation has already stopped every tagged decision rule and every unsupported tag shape. Classify the remaining subject from its real verdict. A spec assertion stands under the group heading its Change states, and `/verify` keeps that heading and writes no tag. A spec assertion whose slug already links its evidence, under a heading that names the selected verification type, is not passed to a specialist again and reports `routed` with that evidence path or its slug. A spec assertion whose heading names another verification type than the selected one stays under its heading and moves nowhere, reaches no specialist, and gets no test, eval, or probe home, because a slug links an artifact only in the directory of its heading's type and an `Audit` heading links none. It reports `blocked` with reason `heading-mismatch`, naming the heading and the selected verification type, its exact text as subject text, the selected verification type, and a `null` specialist and evidence shape; the mismatch returns to the Change's Refiner as a reopened judgment. For a decision rule, move it under the group heading of the selected verification type, or into its own `Test.Mapping:` or `Evaluate:` subsection, and write no tag on it; the group heading of a test rule is `Test` followed by the assertion type its specialist supplies, and that move is the rule's provisional placement. When the rule's route ends other than `routed`, restore the record to its snapshot so the rule stands where it stood before the move. The decision grammar has no probe subsection, so a decision rule whose claim only an executed observation settles stays unchanged and reports `blocked` with reason `probe-on-decision-rule`, its verification type `probe`, its exact rule text as subject text, and a `null` specialist and evidence shape; the spec that implements the rule carries its probe assertion.
 
 </step>
 
@@ -70,46 +78,73 @@ Ignore an existing current tag or decision subsection as classification authorit
 
 Route each classified assertion exactly once:
 
-- **test** — use skill `spec-tree:test`; it owns test assertion typing, execution level, source-contract checks, generic test ceremony, and language delegation. For each spec node, pass that canonical node target plus a JSON array containing the exact text of every untagged assertion selected for test in that node so `/test` can distinguish routed work from unrelated untagged assertions. Pass each decision target separately in decision-rule mode with no assertion array so `/test` selects the rule's assertion-type tag without creating a test file or evidence link inside the ADR/PDR. An aggregate scope fans out through these per-owner invocations.
-- **evaluate** — for each spec node carrying selected eval assertions, use skill `spec-tree:eval` with that canonical node target plus a JSON array containing the exact text of every untagged assertion selected for evaluate in that node. This filtered set prevents `/eval` from consuming unrelated untagged assertions. `/eval` owns product command binding and producer-specialized eval authoring. For a decision rule, preserve the implementing-spec eval requirement under `### Eval` without writing an evidence path in the decision, and use skill `spec-tree:eval` with that decision target only when it supports decision-rule mode. When the required capability is unavailable, preserve the target artifact's evaluate evidence shape and report `capability-required` with the subject and required producer kind. Never pass an aggregate target to `/eval` or implement eval behavior inside `/verify`.
-- **probe** — use skill `spec-tree:probe` with the canonical node target and the exact text of every assertion selected for probe in that node when the runtime skill catalog carries it; it owns the protocol at `probes/{probe-slug}/probe.md`, and the assertion records that link with routing status `routed`. When `/probe` is not installed, preserve the probe evidence shape and report `capability-required` with the subject and the protocol path. Never author a protocol or attest a run inside `/verify`.
-- **audit** — record the `[audit:{rule-slug}]` tag with a rule slug unique within its spec — or the pathless `[audit]` tag where the toolchain admits only that form — and the applicable isolated-verifier requirement with routing status `routed`. The pending isolated-verifier verdict does not make evidence routing blocked. Never produce the audit verdict in this workflow.
+- **test** — use skill `product-tree:test`; it owns test assertion typing, execution level, source-contract checks, generic test ceremony, and language delegation. For each spec node, pass that canonical node target plus a JSON array containing the slug of every assertion selected for test in that node so `/test` can distinguish routed work from unrelated assertions. Pass each decision target separately in decision-rule mode with no assertion array so `/test` places each decision test rule under the group heading, or in the `Test.Mapping:` subsection, that names its assertion type, and writes no assertion-type tag and no evidence link. An aggregate scope fans out through these per-owner invocations.
+- **evaluate** — for each spec node carrying selected eval assertions, use skill `product-tree:eval` with that canonical node target plus a JSON array containing the exact text of every untagged assertion selected for evaluate in that node. This filtered set prevents `/eval` from consuming unrelated untagged assertions. `/eval` owns product command binding and producer-specialized eval authoring. For a decision rule, preserve the implementing-spec eval requirement in the rule's own `Evaluate:` subsection without writing an evidence path in the decision, and use skill `product-tree:eval` with that decision target only when it supports decision-rule mode. When the required capability is unavailable, preserve the target artifact's evaluate evidence shape and report `capability-required` with the subject and required producer kind. Never pass an aggregate target to `/eval` or implement eval behavior inside this skill.
+- **probe** — use skill `product-tree:probe` with the canonical node target and the exact text of every assertion selected for probe in that node when the runtime skill catalog carries it; it owns the protocol at `probes/{probe-slug}/probe.md`, and the assertion records that link with routing status `routed`. When `/probe` is not installed, preserve the probe evidence shape and report `capability-required` with the subject and the protocol path. Never author a protocol or attest a run inside this skill.
+- **audit** — record the applicable isolated-verifier requirement for the Assertion under its `Audit` heading, whose slug is unique within its spec and links no path, with routing status `routed`. The pending isolated-verifier verdict does not make evidence routing blocked. Never produce the audit verdict in this workflow.
 
 When the invocation carried a repair block, pass each specialist, after its target and assertion array, the repair items that concern that target's evidence verbatim, including items on an assertion whose current tag this workflow keeps; such an assertion's specialist is invoked for its repair items even though the assertion is not routed again.
 
-Validate the specialist result before updating the subject. A path-bearing spec assertion requires the specialist's canonical co-located evidence path. A decision rule requires the canonical subsection and tag, while its implementing specs own evidence paths. Spec audit assertions carry no path.
+Validate the specialist result before updating the subject. A path-bearing spec assertion requires the specialist's canonical co-located evidence path. A decision rule requires the canonical group heading or subsection, never a tag, while its implementing specs own evidence paths. Spec audit assertions carry no path.
 
 </step>
 
 <step name="record-result">
 
-Update each successfully routed spec assertion with exactly one current tag. Update each decision rule with the selected verification subsection and that subsection's canonical tag shape. Leave blocked unsupported input unchanged and return the blocked result.
+Write no tag on a spec assertion: link its slug to the evidence path the specialist returns once that evidence exists, and leave the slug plain until then. Move each decision rule under the group heading or into the subsection of its selected verification type, and write no tag on it. Leave blocked unsupported input unchanged.
 
-Report one row per subject in this shape, with `null` written as `null`:
+Record one structured result per spec assertion or decision rule, with exactly these fields:
 
-```text
-| Subject | Verification type | Specialist | Evidence shape | Evidence path or requirement | Removed tag | Status |
+```json
+{
+  "subject": { "path": "<source path>", "line": 14, "text": "<the subject's exact text>" },
+  "verification_type": "test",
+  "specialist": "/test",
+  "status": "routed",
+  "evidence_shape": "path-bearing",
+  "reason": "<why the subject ends in this status>"
+}
 ```
 
-- `Status` is `routed`, `capability-required`, or `blocked`.
-- `Evidence shape` is `path-bearing` for spec test, eval, and probe assertions, `pathless` for spec audit assertions, and `requirement` for decision rules. A `capability-required` row keeps the selected route intact: the specialist is the absent path-bearing specialist (`/test`, `/eval`, or `/probe`) and the evidence shape is `path-bearing`.
-- `Removed tag` names the tag `classify-subject` removed from a reclassified assertion, and is `null` otherwise.
-- A `blocked` row from `validate-input` carries `null` as its verification type, specialist, evidence shape, and evidence path, and its reason `unsupported-tag-shape` in the status cell as `blocked: unsupported-tag-shape`.
+- `subject.path` is the subject's source path, and `subject.line` is the line the subject holds in that file after the run. `subject.text` is the subject's exact text, and `null` exactly when `reason` is `unsupported-tag-shape`.
+- `status` is `routed`, `capability-required`, or `blocked`.
+- `verification_type` is `test`, `evaluate`, `probe`, `audit`, or `null`; `specialist` is `/test`, `/eval`, `/probe`, `isolated-verifier`, or `null`.
+- A set `evidence_shape` is `path-bearing` for a spec test, eval, or probe assertion, `pathless` for a spec audit assertion, and `requirement` for a decision rule. A `capability-required` result keeps its selected route: it names the selected verification type, the absent specialist, and the evidence shape that route has, `requirement` for a decision rule included.
+- A `routed` or `capability-required` result names its verification type, specialist, and evidence shape.
+- `reason` names, for a `routed` result, its evidence path or requirement; for a `capability-required` result, the absent specialist or the failed validation; and for a `blocked` result, `unsupported-tag-shape`, `probe-on-decision-rule`, or `heading-mismatch`.
+- A `blocked` result from `validate-input` carries `null` as its subject text, verification type, specialist, and evidence shape. Classification output never accompanies it.
 
 Never report an assertion verified merely because classification completed; path-bearing evidence must exist and pass its deterministic command, and audit requires its isolated verifier.
+
+</step>
+
+<step name="close">
+
+When the invocation made a durable edit, run `spx validation markdown` once after every route has ended. When it exits non-zero, roll back: restore every file the invocation wrote to its snapshot with Write, and return every file the invocation created to absent through the host's `trash` command. Then turn every `routed` result to `capability-required`, keeping its verification type, specialist, and evidence shape, with a `reason` that names the failed validation and its exit code. A file the host supplies no `trash` command for stays in place, and the `reason` of each affected result names it. Edits made before the invocation stay as they were in every rollback.
+
+</step>
+
+<step name="report">
+
+Write the structured results as one JSON array, with the file-write tool, to a file in the scratch directory the harness names for the session, and render the human report from them alone:
+
+```bash
+python3 "${CLAUDE_SKILL_DIR}/scripts/render_report.py" <results-file>
+```
+
+On exit 0 the script prints the table, one row per result: `Subject` holds `<path>:<line>`, then the subject's text when it is not `null`; every `null` value shows as an em dash, `—`; and each row agrees with its result field by field. On exit 2 it prints one line per defect of a result, such as a missing field or a value outside its set; correct the named results and run it again. Return the structured results, then the table the script printed.
 
 When the invocation carried a repair block, add one line per repair item after the table: the item as the block names it, and its disposition — `forwarded to /<specialist>` with that specialist's reported outcome, `repaired` for a classification or tag defect this workflow fixed, or `not-owned` with the reason when no step of this workflow or its specialists owns the fix.
 
 Example:
 
 ```text
-| Subject | Verification type | Specialist | Evidence shape | Evidence path or requirement | Removed tag | Status |
-| Node A deterministic rule | test | /test | path-bearing | tests/<the language's compliance test file> | null | routed |
-| Node B producer rule | evaluate | /eval | path-bearing | eval capability required for the structured producer | [audit:producer-voice] | capability-required |
-| Node C unsupported input | null | null | null | null | null | blocked: unsupported-tag-shape |
+| Subject | Verification type | Specialist | Evidence shape | Status | Reason |
+| --- | --- | --- | --- | --- | --- |
+| <spec path>:12 - parse-record: ALWAYS: ... | test | /test | path-bearing | routed | tests/<the language's compliance test file> |
+| <decision record path>:9 - atomic-save: ALWAYS: ... | test | /test | requirement | capability-required | /test is not installed |
+| <spec path>:14 | — | — | — | blocked | unsupported-tag-shape |
 ```
-
-For the terminal unsupported-input guard, record no verification type, specialist, or evidence shape. Classification output must never accompany that blocked result.
 
 </step>
 
@@ -120,8 +155,12 @@ For the terminal unsupported-input guard, record no verification type, specialis
 - Every validated spec assertion or decision rule has exactly one selected current verification type derived from its real verdict; unsupported input has none and returns the terminal blocked shape.
 - Test work routes through `/test`, eval work routes through `/eval`, probe work records the protocol link or the missing capability, and audit work records an isolated-verifier requirement.
 - Every path-bearing spec evidence link is canonical and co-located with its governing node; decision rules carry no executable evidence links.
+- Every spec assertion stays under the group heading its Change states and carries no tag; one whose selected verification type differs from its heading's type returns `blocked` with reason `heading-mismatch`.
+- Every routed decision rule stands under the group heading or own subsection of its selected verification type and carries no tag; a tagged decision rule returns `blocked` with reason `unsupported-tag-shape`.
 - Unsupported tags block the subject and receive no compatibility behavior or vocabulary in the workflow output.
 - Specialist dependency direction is acyclic and no agentic verdict is produced in the authoring context.
+- Every subject has one structured result with all six fields, and the report table renders from those results alone.
+- After a failed route or a failed closing validation, every file holds what it held before the run.
 
 </success_criteria>
 
@@ -129,7 +168,7 @@ For the terminal unsupported-input guard, record no verification type, specialis
 
 **Claude passed an aggregate target to a specialist**
 
-- **What happened:** Claude accepted `spx/` as a `/verify` target, then forwarded that aggregate target unchanged to `/test`, whose contract accepts one node or decision.
+- **What happened:** Claude accepted `spx/` as a target, then forwarded that aggregate target unchanged to `/test`, whose contract accepts one node or decision.
 - **Why it failed:** The router advertised a broader scope than its specialist interface could consume, so aggregate test work had no valid delegation path.
 - **How to avoid:** Partition aggregate subjects by owning canonical node or decision and invoke each path-bearing specialist once per owner.
 

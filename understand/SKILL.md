@@ -1,7 +1,7 @@
 ---
 name: understand
 description: >-
-  ALWAYS invoke this skill when the live SPEC_TREE_FOUNDATION marker is absent
+  ALWAYS invoke this skill when the live PRODUCT_TREE_FOUNDATION marker is absent
   before direct filesystem access under spx/ or before reading, searching,
   listing, or changing source or test files. NEVER access that product content
   without loading this skill first.
@@ -10,7 +10,7 @@ allowed-tools: Read, Glob, Grep
 
 <objective>
 
-The complete Spec Tree foundation loaded eagerly in one skill payload and recorded by a live `<SPEC_TREE_FOUNDATION>` marker.
+The complete Product Tree foundation loaded eagerly in one skill payload and recorded by a live `<PRODUCT_TREE_FOUNDATION>` marker.
 
 </objective>
 
@@ -18,10 +18,10 @@ The complete Spec Tree foundation loaded eagerly in one skill payload and record
 
 <layer_precedence>
 
-**TRUTH FLOWS DOWN.** The Spec Tree is the durable map of intent, decisions, assertions, evidence, and implementation obligations, rooted in `spx/`. Each layer depends on the layer above:
+**TRUTH FLOWS DOWN.** The Product Tree is the durable map of intent, decisions, assertions, evidence, and implementation obligations, rooted in `spx/`. Each layer depends on the layer above:
 
 ```text
-Root product spec
+Root product document
 -> decision records (PDR, ADR)
 -> specs
 -> evidence (tests, evals, audits, probes)
@@ -40,9 +40,9 @@ When layers disagree, the lower layer is in violation and changes. Learning retu
 - ALWAYS: contextualize a node before discussing it and before reading or modifying any product content it governs; a compaction empties the set of contextualized nodes.
 - NEVER: read or modify product content that has no governing node — record the coverage gap.
 
-Product content is every artifact of the product a spec node governs or must govern: source, tests, evals, probes, generated output, specs, decisions, outcome records, status claims, notes, and configuration a spec declares; implementation is its code layer. Governance is derived, never assumed: a path under `spx/<node>/` is governed by that node; any other path by the node whose linked test, eval, or probe reaches it, or whose spec or decision names that path in an `[audit]` assertion; several matching nodes resolve to their lowest common ancestor. That lookup is a search under the live foundation marker and opens no file body. Product content with no governing node is a coverage gap: it is not read or modified, and the gap is recorded.
+Product content is every artifact of the product a spec node governs or must govern: source, tests, evals, probes, generated output, specs, decisions, outcome records, status claims, notes, and configuration a spec declares; implementation is its code layer. Governance is derived, never assumed: a path under `spx/<node>/` is governed by that node; any other path by the node whose linked test, eval, or probe reaches it, or whose spec or decision names that path in an Audit Assertion; several matching nodes resolve to their lowest common ancestor. That lookup is a search under the live foundation marker and opens no file body. Product content with no governing node is a coverage gap: it is not read or modified, and the gap is recorded.
 
-Not product content: operational configuration — the `spx/local/` overlays, and a passing-scope list a toolchain that has not adopted the status claim still reads, which the skill that declares them reads without the marker — and the agent harness's own instruction and settings files, tool and command output, the session store, and scratch space. Work that touches no product content — PR inspection, check wait, merge, deploy, release, `spx session` operations, occupancy proof — is an operational continuation and triggers neither `/understand` nor `/contextualize`.
+Not product content: operational configuration — the `spx/local/` overlays, which the skill that declares each reads without the marker — and the agent harness's own instruction and settings files, tool and command output, the session store, and scratch space. Work that touches no product content — PR inspection, check wait, merge, deploy, release, `spx session` operations, occupancy proof — is an operational continuation and triggers neither this skill nor `/contextualize`.
 
 </product_content>
 
@@ -50,7 +50,7 @@ Not product content: operational configuration — the `spx/local/` overlays, an
 
 - ALWAYS: higher-level truth remains authoritative while coherent, even when lower layers have not caught up.
 
-A coherent product spec, PDR, ADR, or ancestor spec stays authoritative when lower layers have not caught up. Evaluate declaration validity separately from implementation completeness. Current code shape is evidence about code, never authority over higher layers; a toolchain's current limit is a fact about the toolchain, never a gate on what a declaration may state.
+A coherent product document, PDR, ADR, or ancestor spec stays authoritative when lower layers have not caught up. Evaluate declaration validity separately from implementation completeness. Current code shape is evidence about code, never authority over higher layers; a toolchain's current limit is a fact about the toolchain, never a gate on what a declaration may state.
 
 </future_product_truth>
 
@@ -58,7 +58,7 @@ A coherent product spec, PDR, ADR, or ancestor spec stays authoritative when low
 
 - ALWAYS: align every first affected lower spec in the same changeset as a higher-level truth change.
 
-Remaining evidence or implementation work is downstream work recorded in a Change (see `<coordination_model>`), never in a node-local note. A node whose declaration leads its implementation merges as Declared or Specified; that state exposes the work and never licenses a lower layer to contradict the declaration.
+Remaining evidence or implementation work is downstream work recorded in a Change (see `<change_model>`), never in a node-local note. A node whose declaration leads its implementation merges as Declared or Specified; that state exposes the work and never licenses a lower layer to contradict the declaration.
 
 </decision_to_spec_alignment>
 
@@ -124,7 +124,7 @@ Classify by the ordered procedure — product, variant, substrate, surface, inte
 
 - NEVER: give a `.product` an assertion, malleability, state, status claim, outcome record, or child enumeration.
 
-The operator judges a scope a product with three questions: does it need a surface or interface the tree lacks; does it run, ship, and transfer as a whole on its own; does it have its own backlog, checkout, and owner. A valid product spec is its front matter and title; a paragraph, product-local semantics, boundaries, and a Change-retention policy appear only where they change what a descendant does or how it is judged.
+The operator judges a scope a product with three questions: does it need a surface or interface the tree lacks; does it run, ship, and transfer as a whole on its own; does it have its own backlog, checkout, and owner. A valid product document is its front matter and title; a paragraph, product-local semantics, boundaries, and a Change-retention policy appear only where they change what a descendant does or how it is judged.
 
 </product_scope>
 
@@ -148,16 +148,16 @@ NN-{slug}.{kind}/
 ├── {slug}.outcome.md                   # optional outcome record; never on a product or variant
 ├── ISSUES.md                           # the only node-local note
 ├── knowledge/                          # optional OKF bundle: index.md and log.md required
-├── tests/                              # [test] files in the project's naming convention
-├── evals/{rule-slug}/eval.toml         # [eval] rules; cases, prompt, history beside it
-├── probes/{probe-slug}/probe.md        # [probe] protocols with the attested run's artifacts
+├── tests/                              # test evidence files in the project's naming convention
+├── evals/{rule-slug}/eval.toml         # eval rules; cases, prompt, history beside it
+├── probes/{probe-slug}/probe.md        # probe protocols with the attested run's artifacts
 └── NN-{child-slug}.{kind}/
 ```
 
 - The spec is `{slug}.spec.md`, repeating the directory's slug; at the root it repeats the product's name.
-- `[test]` evidence is co-located under `tests/`; each filename encodes subject, assertion type, execution level, and an optional runner in the project's language convention.
-- `[eval]` evidence is co-located under `evals/{rule-slug}/`: `eval.toml` plus the case, prompt, and template artifacts it declares by eval-relative path — canonically `cases.jsonl`, `prompt.md`, and `prompt.template.md`. A declared case or prompt path may reach a sibling eval's shared artifact; a declared template stays inside the eval directory. A declared producer source is a repository path outside the eval directory, never a co-located artifact. The eval harness generates `history.jsonl` and the ignored `runs/` transcripts at fixed names it owns; `eval.toml` never declares them.
-- `[probe]` evidence is co-located under `probes/{probe-slug}/`: `probe.md` records intent, environment and preconditions, the protocol, the attested run's observations, the Author's verdict, and limitations, linking every retained artifact — at least one inspectable artifact beside the prose; working runs stay in an ignored `runs/`.
+- Test evidence is co-located under `tests/`; each filename encodes subject, assertion type, execution level, and an optional runner in the project's language convention.
+- Eval evidence is co-located under `evals/{rule-slug}/`: `eval.toml` plus the case, prompt, and template artifacts it declares by eval-relative path — canonically `cases.jsonl`, `prompt.md`, and `prompt.template.md`. A declared case or prompt path may reach a sibling eval's shared artifact; a declared template stays inside the eval directory. A declared producer source is a repository path outside the eval directory, never a co-located artifact. The eval harness generates `history.jsonl` and the ignored `runs/` transcripts at fixed names it owns; `eval.toml` never declares them.
+- Probe evidence is co-located under `probes/{probe-slug}/`: `probe.md` records intent, environment and preconditions, the protocol, the attested run's observations, the Author's verdict, and limitations, linking every retained artifact — at least one inspectable artifact beside the prose; working runs stay in an ignored `runs/`.
 - The outcome record carries an `id`, one or more directional conditions each linking its metric source, and a selection-source link when the node holds variants — no value, threshold, impact, assertion, or state. A variant carries none; its outcomes belong to the parent.
 - `knowledge/` is a node's one reserved memory root: dated entries, newest-first `log.md`, an `index.md` per directory, typed front matter on every non-reserved file. It declares no truth and prunes with its node.
 - ADRs and PDRs are files inside the node whose subtree they govern, never child nodes; the root holds only root-scope records.
@@ -172,11 +172,11 @@ NN-{slug}.{kind}/
 
 - ALWAYS: classify content by the artifact purpose that owns it.
 
-The taxonomy is closed: `spx/` admits no artifact outside this table, the canonical node shape, and the optional knowledge root. Operational files under `spx/local/`, and a passing-scope list a toolchain that has not adopted the status claim still reads, are configuration. The note raises no placement question. Placement decides only between the governing layer (ADR or PDR) and the declaring layer (spec). Verification and implementation artifacts are never placed by classification: assertion tags derive evidence locations, and verification reachability with the language's declared infrastructure home derives implementation locations.
+The taxonomy is closed: `spx/` admits no artifact outside this table, the canonical node shape, and the optional knowledge root. Operational files under `spx/local/` are configuration. The note raises no placement question. Placement decides only between the governing layer (ADR or PDR) and the declaring layer (spec). Verification and implementation artifacts are never placed by classification: the verification type each group heading names and the artifact each slug links derive evidence locations, and verification reachability with the language's declared infrastructure home derives implementation locations.
 
 | Artifact            | Purpose                                            | Verified by                                  |
 | ------------------- | -------------------------------------------------- | -------------------------------------------- |
-| Product spec        | Declares scope and product-owned terms             | Review                                       |
+| Product document    | Declares scope and product-owned terms             | Review                                       |
 | ADR                 | Governs how the product is built                   | ADR audit                                    |
 | PDR                 | Governs what users can rely on                     | PDR audit                                    |
 | Output spec         | Declares one output's contract and assertions      | Linked evidence                              |
@@ -193,7 +193,7 @@ The taxonomy is closed: `spx/` admits no artifact outside this table, the canoni
 
 ADR versus PDR is decided by content: an ADR governs architecture the product's users cannot observe; a PDR governs behavior they can. A decision record is a file inside the node whose subtree it governs, at the position every later reader loads it from; a lower-index record constrains higher-index siblings and their descendants. When a decision's owner is unclear, decompose the structure first and author the record afterwards. Tree position determines reach, so broad reach never determines type, and a root record is one every subtree obeys.
 
-Test-infrastructure boundaries and the placements this taxonomy rules out are in `${CLAUDE_SKILL_DIR}/references/artifact-placement.md`: files under `spx/<node>/tests/` hold typed assertion evidence only; harnesses, generators, and inert fixtures are governed production code in the language's declared infrastructure home, owned by the output node whose behavior they mediate, never a top-level infrastructure-testing subtree and never “test support,” “helpers,” “utilities,” or “tools”; a child `[test]` rule may concretize an ancestor `[audit]` rule, while same-content repetition with the same mechanism is duplication.
+Read `${CLAUDE_SKILL_DIR}/references/artifact-placement.md` before placing any artifact, a harness, generator, or fixture included, or answering where an artifact goes.
 
 </artifact_placement>
 
@@ -205,20 +205,22 @@ Assertions declare observable product output at the layer that owns the behavior
 
 - ALWAYS: choose exactly one verification type before choosing any test assertion type.
 
-| Type     | Tag                   | Verdict mode  | Use                                                                       |
-| -------- | --------------------- | ------------- | ------------------------------------------------------------------------- |
-| test     | `[test](path)`        | Deterministic | Behavior is a deterministic function of inputs.                           |
-| evaluate | `[eval](path)`        | Deterministic | LLM-driven behavior emits a parseable verdict scored against cases.       |
-| probe    | `[probe](path)`       | Attested      | A claim about the running node that only an executed observation settles. |
-| audit    | `[audit:{rule-slug}]` | Agentic       | A semantic constraint with no structural verdict to score.                |
+| Type     | Group heading                 | Verdict mode  | Use                                                                       |
+| -------- | ----------------------------- | ------------- | ------------------------------------------------------------------------- |
+| test     | `Test.{assertion type}`       | Deterministic | Behavior is a deterministic function of inputs.                           |
+| evaluate | `Evaluate: {slug}` subsection | Deterministic | LLM-driven behavior emits a parseable verdict scored against cases.       |
+| probe    | `Probe`                       | Attested      | A claim about the running node that only an executed observation settles. |
+| audit    | `Audit`                       | Agentic       | A semantic constraint with no structural verdict to score.                |
 
-Validate and Review back no assertion. Authoring declarations await selection untagged directly under `## Assertions` or a decision's `## Verification`, alongside routed subsections if present. Audit judges their declaration quality; approval proves neither evidence completeness nor Passing. Once routed, a spec-malleable assertion may omit its tag; every harder assertion carries exactly one. A toolchain without slug support retains pathless `[audit]`. A dangling `[test]`, `[eval]`, or `[probe]` link derives Declared without a structural defect. Audit slugs are unique within their spec and key status-claim results.
+Validate and Review back no assertion. A row — an Assertion of a spec or a rule of a decision record — carries no tag: the group heading above it names its verification type, its leading slug is its one name, and once its test file, eval rule, or probe protocol exists the slug links that artifact — a Node-relative path into the directory of its heading's type. Before the artifact exists the slug stands plain, and a dangling link derives Declared without a structural defect. An Audit Assertion links no artifact; its slug keys its status-claim result and its criteria are the row's own statement. A slug is unique within its file. `${CLAUDE_SKILL_DIR}/references/grammar.md` carries the row form.
+
+A row whose slug links no evidence yet is a declaration awaiting verification selection; the evidence a malleability requires for Passing (see `<malleability_and_state>`) is a separate matter. Audit judges the declaration quality of such a row; approval proves neither evidence completeness nor Passing. Selecting the verification type is its own step, taken before any evidence exists.
 
 </verification_types>
 
 <assertion_types>
 
-- MUST: assign one assertion type only to `[test]` evidence and derive it from the claim's quantifier.
+- MUST: assign one assertion type only to test evidence and derive it from the claim's quantifier.
 
 | Assertion type | Quantifier                       | Test strategy             | Use                                                     |
 | -------------- | -------------------------------- | ------------------------- | ------------------------------------------------------- |
@@ -228,7 +230,7 @@ Validate and Review back no assertion. Authoring declarations await selection un
 | Property       | For all over an open value space | Property-based            | Invariant for every valid input.                        |
 | Compliance     | ALWAYS/NEVER rule                | Violating fixtures        | A deterministic behavioral boundary.                    |
 
-A universal is never a scenario. Choose mapping for a finite source-owned domain, conformance for an oracle, compliance for a rule exercised against violations, and property for an open domain; choose scenario only for one existential interaction. Evaluate, probe, and audit carry no assertion type.
+A test group heading names its assertion type after `Test.`. A universal is never a scenario. Choose mapping for a finite source-owned domain, conformance for an oracle, compliance for a rule exercised against violations, and property for an open domain; choose scenario only for one existential interaction. Evaluate, probe, and audit carry no assertion type.
 
 </assertion_types>
 
@@ -236,13 +238,13 @@ A universal is never a scenario. Choose mapping for a finite source-owned domain
 
 - MUST: select test, evaluate, probe, or audit evidence from the verdict the real subject can produce.
 
-Prefer `[test]` when behavior is deterministic; `[eval]` when the real LLM-driven producer emits a parseable contract a runner can score; `[probe]` when only observing the running node settles the claim; `[audit]` when no deterministic, attested, or structural verdict exists. A structural lint constraint is `[test]` evidence run against violating fixtures.
+Prefer test evidence when behavior is deterministic; eval evidence when the real LLM-driven producer emits a parseable contract a runner can score; probe evidence when only observing the running node settles the claim; an Audit Assertion when no deterministic, attested, or structural verdict exists. A structural lint constraint is test evidence run against violating fixtures.
 
 </verification_selection>
 
 <mixing_types>
 
-- ALWAYS: group mixed `[test]` assertions by assertion type and cite every node and decision by its complete `spx/...` path.
+- ALWAYS: group mixed test assertions by assertion type and cite every node and decision by its complete `spx/...` path.
 
 Each test file carries one assertion type; bare names such as `32-parser.capability` are ambiguous because other directories may reuse the prefix.
 
@@ -256,7 +258,7 @@ Each test file carries one assertion type; bare names such as `32-parser.capabil
 
 - ALWAYS: place prerequisites before consumers; numeric separation alone establishes no dependency.
 
-Nodes and decision records in one directory share one two-digit index space, extended by fractional inserts (`20.54`). An earlier node's contract is available as a prerequisite and constrains work that consumes it or falls within its stated scope; an unrelated earlier contract supplies awareness and creates no dependency. Same-index peers cannot supply prerequisites to each other, and independent siblings may occupy different indices. A lower-index decision record governs higher-index siblings and their descendants. An index never encodes roadmap order, time, or priority.
+Nodes and decision records in one directory share one two-digit index space, extended by fractional inserts (`20.54`). The context walk reads every sibling's published contract, while only a named lower-index provider constrains: an earlier node's contract is available as a prerequisite and constrains work that consumes it or falls within its stated scope, and an unrelated earlier contract supplies awareness and creates no dependency. Same-index peers cannot supply prerequisites to each other, and independent siblings may occupy different indices. A lower-index decision record governs higher-index siblings and their descendants. An index never encodes roadmap order, time, or priority.
 
 </index_semantics>
 
@@ -292,14 +294,16 @@ Siblings and children enter as published contracts, never subtree internals. `te
 
 - ALWAYS: use exactly the six verification types validate, test, evaluate, probe, audit, and review.
 
-- **validate** — deterministic conformance to configured tool standards, including the tree's structural and link contracts; runs on every change; backs no tag.
-- **test** — deterministic execution of behavior; backs `[test]`.
-- **evaluate** — deterministic scoring of structured producer output; backs `[eval]`.
-- **probe** — attested fidelity of the running node through an executed protocol; backs `[probe]`.
-- **audit** — agentic conformance or correctness judgment against an assertion's declared criteria; backs `[audit:{rule-slug}]`.
-- **review** — agentic open-ended judgment over the whole change, including each affected output node's spec against its malleability's expectations; backs no tag.
+- **validate** — deterministic conformance to configured tool standards, including the tree's structural and link contracts; runs on every change; backs no assertion.
+- **test** — deterministic execution of behavior; backs a Test group.
+- **evaluate** — deterministic scoring of structured producer output; backs an Evaluate subsection.
+- **probe** — attested fidelity of the running node through an executed protocol; backs a Probe group.
+- **audit** — agentic conformance or correctness judgment against an assertion's declared criteria; backs an Audit group, keyed by the row's slug.
+- **review** — agentic open-ended judgment over the whole change, including each affected output node's spec against its malleability's expectations; backs no assertion.
 
 A type's verdict mode is fixed, so whoever runs it reaches the same verdict, and a model never judges a deterministic verdict. The type set and the three modes never expand without amending this foundation and its governing decision. Evidence is what verification produces and commits; a test file, eval rule, or probe protocol is the assertion made executable, never evidence. Every attributed result carries a pin naming the declaration, the artifact, and the subject; a change to any pinned path invalidates it — test and evaluate run again, audit receives a new judgment, probe a fresh attested run.
+
+After a mechanical repair, Validate runs and every Test and Evaluate result the repair invalidates runs again; the repair adds no Verifier pass of its own, and the next Verifier pass judges it. An override is a verification run in which the operator sets aside an Audit verdict, a Review rejection, or an audit that reached no verdict; no override applies to a Deterministic result.
 
 </types>
 
@@ -311,11 +315,11 @@ A type's verdict mode is fixed, so whoever runs it reaches the same verdict, and
 
 | Malleability     | Phase        | Still cheap to change              | Verification required for Passing                                          |
 | ---------------- | ------------ | ---------------------------------- | -------------------------------------------------------------------------- |
-| `spec`           | prototype    | spec, verification, implementation | Validate, reachability tests, and every tagged assertion result            |
-| `verification`   | experimental | verification, implementation       | Validate and a tagged result for every assertion                           |
+| `spec`           | prototype    | spec, verification, implementation | Validate, reachability tests, and every linked assertion result            |
+| `verification`   | experimental | verification, implementation       | Validate and a result for every linked assertion                           |
 | `implementation` | production   | implementation                     | Validate and a result for every assertion, with evidence that passes audit |
 
-A reachability test is a `[test]` file that executes the node's entry points and pins its API shape while asserting the minimum, so coverage attribution stays uniform while iteration stays free. **State** is the node's own claim against that declaration: **Declared** — the spec exists and required artifacts are missing; **Specified** — required artifacts exist without a current passing result; **Passing** — Validate passes and every required result is current and passes; **Failing** — a required result becomes invalid or stops passing after Passing under unchanged declarations. An initial failure leaves Specified. A changed decision or spec invalidates every affected pin and derives the state anew. **Effective** malleability and state derive over the node's dependency closure and are never committed.
+A reachability test is a test file that executes the node's entry points and pins its API shape while asserting the minimum, so coverage attribution stays uniform while iteration stays free. **State** is the node's own claim against that declaration: **Declared** — the spec exists and required artifacts are missing; **Specified** — required artifacts exist without a current passing result; **Passing** — Validate passes and every required result is current and passes; **Failing** — a required result becomes invalid or stops passing after Passing under unchanged declarations. An initial failure leaves Specified. A changed decision or spec invalidates every affected pin and derives the state anew. **Effective** malleability and state derive over the node's dependency closure and are never committed.
 
 </malleability_and_state>
 
@@ -345,19 +349,19 @@ The commit records verification state as `passing`, `failing`, or `not-run`; tha
 
 </verification_model>
 
-<coordination_model>
+<change_model>
 
 - ALWAYS: keep mutable work state outside the durable map — in Changes, Handoffs, and `ISSUES.md` — and never let it declare product, architecture, or methodology truth.
 
-A **Change** is the mutable coordination object for one intended Output: a decision or spec evolution, a lower-layer reconciliation, or both. It carries its Product and Intent and — as refinement adds them — Governance, Governance mutations, Spec mutations, a Slice, and blockers, and never an execution status. **Maturity** advances Proposed → Framed → Sliced → Executable; Framed needs human judgment and the operator's attestation, a person stays accountable for Sliced, and Claude may advance Sliced to Executable inside the Frame. **Lifecycle** is `Submitted`, `Available`, `Claimed`, `Applied`, or `Abandoned`. A Change whose record carries Governance mutations or Spec mutations blocks is a **Leaf**, a Change that another Change names in `parent` is a **Parent**, and a Change with neither is a root; a Parent hands its mutations blocks to its children and never reaches Executable. A Leaf's `## Governance mutations` blocks name each amended or new decision record and its `## Spec mutations` blocks name each Node's transition, each in execution order. Execution records its progress only in the Handoff. Execution begins only on a Claimed, Executable Leaf whose every predecessor is closed and whose blockers are resolved; a merge adds the absorbed Change to the survivor's append-only `predecessors`. A **Handoff** is the latest persisted continuation — branch or changeset, the completed blocks and the next one, blockers, hazards, never a secret.
+A **Change** is a mutable record of the work toward one intended Output: a decision or spec evolution, a lower-layer reconciliation, or both. Its record holds a Statement of Intent and, for a Leaf, Declarations: one subsection per Node, Decision Record, or contract file it touches, in Application order. **Maturity** advances Proposed → Framed → Sliced → Applicable; only the operator advances to Framed or Sliced, and the holder advances an audited Sliced Leaf to Applicable. A session refines, claims, or applies only a Change the operator selects, by naming it or advancing it to Framed. **Lifecycle** is `Available`, `Submitted`, `Applied`, or `Abandoned`. A Change another Change names as its parent is a **Parent**, every other Change a **Leaf**; a Parent never reaches Applicable. Application begins only on a held, Applicable Leaf whose blockers are resolved; a merge adds the absorbed Change to the survivor's `predecessors`. A **Handoff** is the latest persisted continuation — branch or Changeset, its head commit, the completed Declarations subsections and the next one, blockers, hazards, never a secret. `/manage-change` makes every Transition.
 
-**Roles**, capitalized: the **Refiner** holds the Change during refinement and is the operator's conversation; the **Executor** holds it during execution, takes the mutation blocks in order, delegates, integrates, and produces no artifact; the **Author** produces one round's artifacts; the **Fixer** is a later round's Author; the **Verifier** produces an Agentic verdict — an Auditor for audit, a Reviewer for review. Author, Fixer, and Verifier hold no claim.
+**Roles**, capitalized: the **Refiner** holds the Change during refinement and is the operator's conversation; the **Applier** holds it during Application, takes the Declarations subsections in order, delegates, integrates, and produces no artifact other than a mechanical repair; the **Author** produces one round's artifacts; the **Fixer** is a later round's Author; the **Verifier** produces an Agentic verdict — an Auditor for audit, a Reviewer for review. Author, Fixer, and Verifier hold no claim.
 
-The Author and the Fixer use separate agent sessions.
+The Author and the Fixer use separate agent sessions. A mechanical repair fixes a finding and changes no behavior or decision, and never covers decision-record text; the Applier makes it directly with no Fixer round, every other repair goes to a Fixer, and the Applier that makes it holds neither the Author nor the Fixer Role.
 
-`ISSUES.md` is the only node-local note: known defects, contradictions, and gaps with evidence, impact, and a settlement condition, and no work order, owner, priority, or next action. Notes inform judgment and never supply authority; reconcile every loaded note against current decisions, specs, evidence, and intent before acting. `spx/local/` holds product-specific overlays read by the skill that declares each; `spx/local/merging.md` is the lifecycle overlay `/merge` and `/contextualize` read; the coordination overlay names where the repository's Changes live.
+`ISSUES.md` is the only node-local note: known defects, contradictions, and gaps with evidence, impact, and a settlement condition, and no work order, owner, priority, or next action. Notes inform judgment and never supply authority; reconcile every loaded note against current decisions, specs, evidence, and intent before acting. `spx/local/` holds product-specific overlays read by the skill that declares each; `spx/local/merging.md` is the lifecycle overlay `/merge` and `/contextualize` read; `spx/local/changes.md` names the repository's Change Store.
 
-</coordination_model>
+</change_model>
 
 <imperfection_protocol>
 
@@ -387,7 +391,7 @@ A change invalidates another file when it removes a symbol that file references,
 
 <expense_ceiling>
 
-- NEVER: raise a cost, quota, worker, retry, timeout, or external-capacity ceiling without operator approval in the same turn.
+- NEVER: raise a spend, quota, token, worker, retry, timeout, hosted-runner, or paid-provider ceiling, explicit or implicit, without operator approval in the same turn.
 
 Command defaults are authority for cost-bearing and quota-bearing runs. When a default ceiling blocks a run, report the command, the ceiling, and the proposed increase.
 
@@ -397,17 +401,17 @@ Command defaults are authority for cost-bearing and quota-bearing runs. When a d
 
 - ALWAYS: continue actionable in-scope work; close out only when no continuation remains or continuation is impossible.
 
-Apply the closing test: can the operator reasonably ask “What now?” A passing check, merge, clean worktree, or persisted note is a milestone, never permission to stop while do-able work remains. Dispose of the held Change only when the goal is met or continuation is impossible: `/close-change` when the Change reached its terminal Lifecycle, `/release-change` with a Handoff when continuation remains for another holder; a conversation holding no Change records remaining work as a Proposed Change through `/author-change`. When operator judgment is required, close with the structured-question tool rather than a prose offer.
+Apply the closing test: can the operator reasonably ask “What now?” A passing check, merge, clean worktree, or persisted note is a milestone, never permission to stop while do-able work remains. Dispose of the held Change only when the goal is met or continuation is impossible: `/manage-change` `applied` or `abandoned` when the Change reached its terminal Lifecycle, its `release` with a Handoff when continuation remains for another holder; a conversation holding no Change reports remaining work to the operator and records it as a Proposed Change through `/author-change` only when the operator asks for one. When operator judgment is required, close with the structured-question tool rather than a prose offer.
 
 </closing_protocol>
 
-<spec_tree_integration>
+<product_tree_integration>
 
-- ALWAYS: keep the live ledger conversation-local and persist unresolved items only at their correct durable or coordination tier.
+- ALWAYS: keep the live ledger conversation-local and persist unresolved items only at their correct tier.
 
 Fixed entries disappear. Unresolved entries persist only through a decision, spec, Change, or `ISSUES.md`.
 
-</spec_tree_integration>
+</product_tree_integration>
 
 </imperfection_protocol>
 
@@ -423,23 +427,30 @@ Continue through `/merge` unless the operator explicitly limited the request to 
 
 1. Load this complete inline foundation on every invocation. A marker in a compaction summary, Handoff, or prior-run statement does not count. After compaction, treat the marker as absent until this workflow emits it again.
 2. Check internal consistency across every foundation section and surface any contradiction immediately. No mandatory foundation reference read follows this step.
-3. Locate these operational references and list their paths without reading them until another skill needs them: `${CLAUDE_SKILL_DIR}/references/kind-decision.md`, `${CLAUDE_SKILL_DIR}/references/grammar.md`, `${CLAUDE_SKILL_DIR}/references/artifact-placement.md`, `${CLAUDE_SKILL_DIR}/references/status-claims.md`, `${CLAUDE_SKILL_DIR}/references/product-domain-shapes.md`, and `spx/local/*.md`. Note discovery belongs to `/contextualize`, never to `/understand`.
+3. Locate these operational references and list their resolved paths without reading them. Read each one later in the session before the answer or decision its condition names:
+   - `${CLAUDE_SKILL_DIR}/references/kind-decision.md`: before fixing or changing a node's kind, or answering which kind a node or scope takes.
+   - `${CLAUDE_SKILL_DIR}/references/grammar.md`: before writing or checking a node directory, a file name, an index, front matter, an assertion row, or a link, or answering what shape the tree accepts.
+   - `${CLAUDE_SKILL_DIR}/references/artifact-placement.md`: before placing any artifact, or answering where an artifact goes.
+   - `${CLAUDE_SKILL_DIR}/references/status-claims.md`: before reading, deriving, or explaining a node's state or status claim, or the merge composition a claim feeds.
+   - `${CLAUDE_SKILL_DIR}/references/product-domain-shapes.md`: before shaping a Product's top-level domains, or answering whether a concern is an aggregate domain, a first concrete behavior, or a code-shaped area.
+   - `spx/local/*.md`: each overlay when the skill that declares it reads it.
 4. Read `spx/local/merging.md` when present. Changes destined for the default branch route through `/merge`; absence of the overlay applies the default lifecycle.
-5. Locate templates under `${CLAUDE_SKILL_DIR}/templates/` — `product/product-name.spec.md`, `decisions/decision-name.{adr,pdr}.md`, `nodes/{substrate,capability,domain,interface,surface,variant}-name.spec.md`, `records/node-name.outcome.md`, `probes/probe.md` — and `${CLAUDE_SKILL_DIR}/examples/*.md`. Record the resolved absolute template directory as `Template root` in the marker; consuming authoring and audit workflows read their required templates there.
+5. Locate templates under `${CLAUDE_SKILL_DIR}/templates/` — `product/product-name.spec.md`, `decisions/decision-name.{adr,pdr}.md`, `nodes/{substrate,capability,domain,interface,surface,variant}-name.spec.md`, `records/node-name.outcome.md`, `probes/probe.md` — and `${CLAUDE_SKILL_DIR}/examples/*.md`. Record the resolved absolute template directory as `Template root` in the marker.
 6. Read the complete root `CLAUDE.md` from disk only when the live conversation does not already carry it complete; a harness that injects the whole file satisfies this step, and a truncated or absent injection requires the read. It routes skill invocation, names the repository's methodology declaration, and carries product commands.
 7. Emit the marker:
 
 ```text
-<SPEC_TREE_FOUNDATION>
-Loaded inline: truth-hierarchy, node-model, artifact-placement, assertion-model, ordering-model, verification-model, coordination-model, imperfection-protocol
-Operational references available: kind-decision, grammar, artifact-placement, status-claims, product-domain-shapes
+<PRODUCT_TREE_FOUNDATION>
+Loaded inline: truth-hierarchy, node-model, artifact-placement, assertion-model, ordering-model, verification-model, change-model, imperfection-protocol
+Operational references located: <resolved absolute path of each file under references/>
+Operational references read: <resolved absolute path of each reference this session read before emitting the marker, or none>
 Local lifecycle route: /merge, refined by spx/local/merging.md when present
 Default-branch completion: /merge delivers to origin's default branch; local work continues unless explicitly limited or a gate blocks every remaining action
 Routing guide: CLAUDE.md carried complete by the harness | read from disk | absent
 Templates available: product, adr, pdr, substrate, capability, domain, interface, surface, variant, outcome-record, probe
 Template root: <resolved absolute template directory>
 Examples available: adr, pdr, capability, domain, outcome-record, probe
-</SPEC_TREE_FOUNDATION>
+</PRODUCT_TREE_FOUNDATION>
 ```
 
 </workflow>
@@ -456,15 +467,14 @@ Claude rejected coherent decisions because implementation lagged or tooling coul
 
 **A pushed branch was reported as complete.**
 
-Claude treated a transport checkpoint as delivered value. Continue through `/merge` until the changeset reaches the default branch on origin or an explicit gate blocks every remaining action.
+Claude treated a transport checkpoint as delivered value because a successful push resembles completion and nothing in the push result names the remaining delivery step. Continue through `/merge` until the changeset reaches the default branch on origin or an explicit gate blocks every remaining action.
 
 </failure_modes>
 
 <success_criteria>
 
-- The foundation domains — truth hierarchy, node model, artifact placement, assertion model, ordering model, verification model, coordination model, imperfection protocol — are present inline and require no secondary file reads.
-- Internal foundation sections contain no contradiction in truth flow, artifact ownership, kind grammar, assertion selection, ordering, verification vocabulary, coordination, or imperfection handling.
+- The foundation domains — truth hierarchy, node model, artifact placement, assertion model, ordering model, verification model, change model, imperfection protocol — are present inline and require no secondary file reads.
+- Internal foundation sections contain no contradiction in truth flow, artifact ownership, kind grammar, assertion selection, ordering, verification vocabulary, Changes, or imperfection handling.
 - Operational references, templates, examples, overlays, and the root guide are located or read according to the workflow.
-- A live `<SPEC_TREE_FOUNDATION>` marker records the inline payload.
 
 </success_criteria>

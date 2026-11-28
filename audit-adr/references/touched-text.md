@@ -20,12 +20,12 @@ git merge-base HEAD origin/HEAD
 git diff --unified=0 <base> -- <adr-file-path>
 ```
 
-The enclosing unit is the sentence in prose, the whole rule (its text, tag, and subsection placement) for a rule line under `## Verification`, and the opening decision statement for a line within it. An ADR absent at the base is touched in full. A diff that cannot be resolved makes the whole ADR touched, and the verdict names the failed command.
+The enclosing unit is the sentence in prose, the whole rule (its slug, its text, and the group heading it stands under) for a rule line under `## Verification`, and the opening decision statement for a line within it. An ADR absent at the base is touched in full. A diff that cannot be resolved makes the whole ADR touched, and the verdict names the failed command.
 
 Invalidated text is:
 
 - text that cites, quotes, restates, or depends on changed text and now disagrees with it;
-- a rule a changed line newly violates elsewhere in the ADR, such as a tag left under a subsection the edit moved its rule away from;
+- a rule a changed line newly violates elsewhere in the ADR, such as a rule whose claim no longer fits the type of the group heading the edit placed it under;
 - generated output whose source changed.
 
 A touched sentence that only cites an already-defective passage leaves the finding standing, against the passage.
@@ -34,13 +34,15 @@ A touched sentence that only cites an already-defective passage leaves the findi
 
 <classification>
 
-Classify each finding, native or composed, by its `location`: a finding on touched text keeps severity `blocking` and fails its row; a finding on any other text is standing and is returned with severity `filed`. A finding's severity labels its defect and never decides the verdict: the run approves when no `blocking` finding exists, whatever `filed` findings it reports. A composed language row takes the same classification, so a composed `FAIL` rejects the ADR only through a `blocking` finding.
+Classify each finding, native or composed, by its `locations`: a finding on touched text keeps severity `blocking` and fails its row; a finding on any other text is standing and is returned with severity `filed`. A finding's severity labels its defect and never decides the verdict: the run approves when no `blocking` finding exists, whatever `filed` findings it reports. A composed language row takes the same classification, so a composed `FAIL` rejects the ADR only through a `blocking` finding.
 
 </classification>
 
 <finding_key>
 
-A finding is identified by its key, `<adr-file-path>:<location>:<rule>`, where `location` names the section or rule by its text rather than a line number and `rule` is one finding identifier of the verdict format. The same finding carries the same key in every run and on every head.
+A finding is identified by its key, `<adr-file-path>:<rule-id>`, where `rule-id` is the catalogued identifier of the violated rule, from the ADR audit's own catalog or from a composed language skill's catalog. The finding's `locations` name each section or rule where the rule is violated by its text rather than a line number. The same finding carries the same key in every run and on every head.
+
+A rule violated both on touched text and elsewhere yields two findings under one key: a `blocking` finding whose `locations` are the touched ones, and a `filed` finding whose `locations` are the rest.
 
 </finding_key>
 
@@ -52,6 +54,6 @@ A finding keeps the severity and disposition recorded for its key in the governi
 
 <filed_finding>
 
-A `filed` finding carries the usual finding fields plus `key`, `baseRefEvidence`, the `<base>..<head>` diff range showing every location lies outside the change, and `issuesEntry`, an object whose `path` is the `ISSUES.md` of the nearest node that governs the audited artifact, found by the Spec Tree foundation's governing-node search for product content, or the product root's `spx/ISSUES.md` when no node governs it, and whose `heading` is the heading of the entry that records the finding. The finding sits in the row of the property it concerns without failing that row.
+A `filed` finding carries the usual finding fields plus `key`, the `<path>:<rule-id>` the verdict keys every finding by, `baseRefEvidence`, the `<base>..<head>` diff range showing every location lies outside the change, and `issuesEntry`, an object whose `path` is the `ISSUES.md` of the nearest node that governs the audited artifact, found by the Product Tree foundation's governing-node search for product content, or the product root's `spx/ISSUES.md` when no node governs it, and whose `heading` is the heading of the entry that records the finding. The finding sits in the row of the property it concerns without failing that row.
 
 </filed_finding>

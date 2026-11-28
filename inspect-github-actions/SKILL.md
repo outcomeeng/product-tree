@@ -2,12 +2,12 @@
 name: inspect-github-actions
 description: >-
   ALWAYS invoke this skill when the user asks about CI failures, workflow logs, GitHub Actions status, pipeline issues, or troubleshooting failed builds. NEVER attempt CI workflow investigation through ad hoc gh CLI calls without this skill.
-allowed-tools: Bash(python3:*gh_access.py*), Bash(git branch --show-current), Bash(git rev-parse:*), Bash(gh run view:*), Bash(gh run list:*), Bash(gh pr view:*), Bash(gh pr checks:*), Bash(gh auth switch:*), Read, Grep, AskUserQuestion
+allowed-tools: Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/gh_access.py":*), Bash(git branch --show-current), Bash(git rev-parse:*), Bash(gh run view:*), Bash(gh run list:*), Bash(gh pr view:*), Bash(gh pr checks:*), Read, Grep, AskUserQuestion
 ---
 
 <objective>
 
-A GitHub Actions workflow-run diagnosis from inside a session — status, run discovery, log triage, authentication state, and operator-approved account switching when needed.
+A GitHub Actions workflow-run diagnosis that names the selected run by its identifying tuple, reports the literal status and conclusion, and surfaces the failing job, failing step, and error excerpt.
 
 </objective>
 
@@ -123,8 +123,6 @@ If the run is still in progress (`status` ∈ {`queued`, `in_progress`, `waiting
 
 - When only a run ID, commit SHA, or branch is known, report the current run state and say the sanctioned wait form requires a PR number. Do not create a runtime timer.
 
-Do NOT invoke `gh run watch`. Do NOT wrap a status check in an `until` or `while !` loop. Do NOT create a runtime heartbeat or timer for PR checks. These safety rules prohibit those patterns.
-
 </step>
 
 </workflow>
@@ -134,20 +132,16 @@ Do NOT invoke `gh run watch`. Do NOT wrap a status check in an `until` or `while
 - NEVER invoke `gh run watch`. Unreaped subprocess trees from `gh run watch` exhaust the workstation when the harness fails to reap them across turns.
 - NEVER write `until <check>; do sleep N; done` or `while ! <check>; do sleep N; done`. Per-iteration process trees from these constructs accumulate until the host is exhausted.
 - NEVER call any state-changing `gh` subcommand without an explicit user instruction in the same turn. The user's answer to `AskUserQuestion` is explicit instruction. The full list — also enforced programmatically by `${CLAUDE_SKILL_DIR}/scripts/mutation_gate.py` — is `gh auth login`, `gh auth switch`, `gh auth refresh`, `gh auth logout`, `gh run rerun`, `gh run cancel`, `gh run delete`, `gh workflow run`, `gh workflow enable`, and `gh workflow disable`.
-- NEVER report a conclusion other than the literal value returned by `gh run view --json conclusion`. Derived states ("looks failed", "probably passing") are prohibited.
-- NEVER ship shell scripts in this skill's `scripts/` directory. Helpers are Python.
 
 </safety_rules>
 
 <failure_modes>
 
-**Failure 1: zsh `status` builtin clash.** A shell variable named `status` is read-only under zsh and triggers `read-only variable: status` at first assignment. When parsing gh JSON output, name the variable `run_status` or similar.
+**Failure 1: Claude assigned to a variable named `status`.** Claude parsed gh JSON output into a shell variable named `status`, which is read-only under zsh and fails with `read-only variable: status` at the first assignment. Name the variable `run_status` or similar.
 
-**Failure 2: `export -f` portability.** `export -f` is bash-only and fails in zsh with `invalid option(s)`. When sourcing helper functions, do not export them — sourcing alone makes them available in the calling shell.
+**Failure 2: Claude assumed `gh` was authenticated inside a CI runner.** Claude ran `gh` commands in a GitHub Actions job, where default runners do not authenticate `gh`, and the commands failed. When the skill runs inside a CI job, surface "gh is not authenticated" and the standard remediation: pipe `${{ secrets.GITHUB_TOKEN }}` into `gh auth login --with-token`. Do not attempt account switching in CI — switching requires a TTY which CI does not have.
 
-**Failure 3: gh unauthenticated inside CI runners.** Default GitHub Actions runners do not authenticate `gh` automatically. When the skill runs inside a CI job, surface "gh is not authenticated" and the standard remediation: pipe `${{ secrets.GITHUB_TOKEN }}` into `gh auth login --with-token`. Do not attempt account switching in CI — switching requires a TTY which CI does not have.
-
-**Failure 4: status report led with narrative.** Reporting "the workflow failed" before naming the run id, branch, and commit SHA leaves the user unable to verify which run. Lead with the identifying tuple in the order listed in `<step name="report_status">`.
+**Failure 3: Claude led a status report with narrative.** Claude wrote "the workflow failed" before naming the run id, branch, and commit SHA, which left the user unable to verify which run. Lead with the identifying tuple in the order listed in `<step name="report_status">`.
 
 </failure_modes>
 
@@ -161,3 +155,14 @@ Do NOT invoke `gh run watch`. Do NOT wrap a status check in an `until` or `while
 - No `gh run watch` invocation. No polling loops. No credential or workflow mutation outside an explicit user instruction.
 
 </success_criteria>
+
+<script_test_record>
+
+Each script is tested with the standard library only; the tests that run offline replace the script's `gh` runner with recorded replies.
+
+- `scripts/gh_access.py` — remote parsing of SCP-form, URL-form, and malformed remotes; an enterprise host reaching every API call; account filtering by host; a run outside a git checkout; an unreachable repository; and a live run against real `gh` credentials.
+- `scripts/mutation_gate.py` — a gated command refused without `--user-instructed` and, with it, allowed and logged; an ungated command passed through; a blocked command writing only to stderr.
+- `scripts/workflow_inspect.py` — every subcommand against recorded `gh` replies; log truncation at, below, and above `--max-bytes`, including inside a multibyte character; invalid run ids and PR numbers, dash-led tokens such as `--5` and `-abc` included, and invalid `--limit` and `--max-bytes` rejected before any `gh` call; `gh` failures, timeouts, non-JSON output, and wrong-shape JSON, each reported as `<subcommand> <argument>: <cause>. Next: <action>.` with exit 1; and one live run against real `gh` credentials.
+- All three — standard-library imports only, `capture_output=True` on every `subprocess.run`, no `subprocess.Popen`, no `gh run watch`, and no `time.sleep`.
+
+</script_test_record>
